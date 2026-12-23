@@ -86,8 +86,15 @@ link changes the model being fitted.
 machinery makes this possible, because the parameters can be estimated without
 mapping the response onto an unbounded scale. It keeps `top`, `bot` and `nec` on
 the scale of the response, where they are directly interpretable. A log or logit
-link is used only where it is supplied in a family object passed to `bnec()`,
-which is why three links are listed below.
+link is used only where it is written into the family call, as in
+`Beta(link = "logit")` or `Beta("logit")`, which is why three links are listed
+below. A family named without a link argument fits on the identity link whatever
+that family's own default: `Beta()`, `binomial()`, `poisson()` and `Gamma()` all
+do, where under the CRAN release they fitted on logit, logit, log and inverse
+respectively. The one case that keeps a family's own links is a family object
+held in a variable, taken from a fitted object or passed through `do.call()`, and
+`bnec()` gives a message where the link on the mean is then not the identity. The
+fits in this module name their families as strings, so none of them is affected.
 
 ```{r}
 #| label: links
@@ -171,9 +178,12 @@ head(binom_data)
 The predictor runs from 0.1 to 400 and is strongly right skewed, which is
 typical of a dilution series. Transforming the predictor, usually by a
 logarithm, often makes fitting more stable, and the design is generally
-logarithmic in any case, so this example is fitted on `log.x`. Estimates then
-come back on the log scale and are returned to concentrations with the `xform`
-argument of `nec()`, `nsec()` and `ecx()`, which module 7 works through.
+logarithmic in any case, so this example is fitted on `log.x`, a column computed
+before the call. Estimates then come back on the log scale, and the `xform`
+argument of `nec()`, `nsec()` and `ecx()` returns them to concentrations. Writing
+the transformation inside the formula instead, as `crf(log(raw_x), ...)`, is the
+other way to do it, and then the estimators return concentrations already and
+`xform` would transform them a second time; module 7 works both cases through.
 
 `suc` holds the number of successes and `tot` the number of trials.
 
@@ -251,7 +261,9 @@ that the screening fit sampled adequately, with `check_sampling()`, before
 relying on the number it reports.
 
 `dispersion()` is defined for the binomial and Poisson families only, and returns
-an empty vector for any other. Those two are the families whose variance is fixed
+an empty vector for any other single fit; on a model set with `summary = TRUE` it
+returns a data frame with one row per equation and `NA` where the statistic does
+not apply. Those two are the families whose variance is fixed
 by their mean, so they are the only ones for which over-dispersion is a question
 about the family rather than a parameter the fit estimates.
 
@@ -307,7 +319,7 @@ load("vignettes/fits/m5_exp_1b.RData")
 ```{r}
 #| label: fig-betabinom
 #| fig-height: 5
-autoplot(exp_1b, all_models = TRUE)
+autoplot(exp_1b, average = FALSE)
 ```
 
 The bounds are now much wider, and they are a better description of the scatter
@@ -358,6 +370,13 @@ was at least as large as the observed one. Read the p-values rather than the
 ratios, and read the `control` row first, because both `nsec()` and `ecx()` take
 their reference from the fitted mean there.
 
+The block printed below the table is a separate diagnostic. It gives the Pareto
+*k* values of the leave-one-out score the model weights are computed from, the
+number of observations whose *k* is at or above the cutoff, and their row
+numbers. A high *k* says that the approximation to leaving that observation out
+is poor, and module 4 covers what to do about it; it says nothing about the
+statistics in the table above it or about whether the sampler converged.
+
 ```{r}
 #| label: fig-checkfit-binom
 #| fig-height: 4.5
@@ -394,12 +413,16 @@ observed variability. Six replicates at a success proportion below one in ten
 supply very little information about spread, so this is what the top of a series usually
 looks like rather than a fault in the family.
 
-`brms::pp_check()` shows the same comparison as distributions rather than as
-summary statistics, and module 7 uses it on a continuous response. The grouped
+`pp_check()`, which `bayesnec` supplies as a method for its own fit classes,
+shows the same comparison as distributions rather than as summary statistics, and
+module 7 uses it on a continuous response. On a model set it returns one plot per
+equation and on a hurdle fit one per component. The grouped
 form is the one to use, `type = "dens_overlay_grouped"` for a continuous response
 and `type = "bars_grouped"` for a discrete one: pooled over the whole dataset a
 model can match the overall distribution while being wrong at every
-concentration.
+concentration. The `group` argument names a column of the data the model was
+fitted to, which is the predictor as it was written in `crf()`, so for these fits
+it is `group = "log.x"` and not the untransformed dose.
 
 ## Beta
 
@@ -422,7 +445,12 @@ range(pam_data$yield)
 ```
 
 Six concentrations, each with three chambers of four fragments read twice, so
-twenty-four readings at each concentration and eighteen at the highest. The control is
+twenty-four readings at each concentration and eighteen at the highest. The
+twenty-four readings at one concentration are therefore not twenty-four
+independent observations of the curve: fragments in one chamber share that
+chamber's conditions, and the two readings of one fragment are the same fragment.
+The fit below leaves both structures out, and module 8 is where `ogl(chamber)`
+declares them. The control is
 recorded as `0`, which is correct and which `log()` cannot take, so an offset is
 added to the data before fitting, as *The scale of the predictor* in module 7
 sets out. One decade below the lowest exposure is the convention used
@@ -452,7 +480,7 @@ load("vignettes/fits/m5_exp_2.RData")
 ```{r}
 #| label: fig-beta
 #| fig-height: 5
-autoplot(exp_2, all_models = TRUE)
+autoplot(exp_2, average = FALSE)
 ```
 
 ```{r}
@@ -822,7 +850,17 @@ minutes, and only the 15-minute reading is used: the two readings of one well ar
 not independent replicates, and pooling them would mix the effect of exposure
 time into the spread at each concentration. The control is recorded at
 its measured dissolved zinc concentration rather than at zero, so the predictor
-is logged without an offset. The coefficient of variation within each
+is logged without an offset.
+
+The four wells at one concentration are a cell of the plate, filled from one
+prepared dilution, so what they share is the concentration delivered to that
+cell and they are not four independent draws from the curve. The fit below treats them as
+four replicates, which is standard practice for a single plate and is what keeps
+this example to one section; module 8 is where the cell is declared, with
+`hgl(conc_group)`, which gives each cell a deviation along the concentration
+axis, and `ogl()` where the shared effect is on the response instead.
+
+The coefficient of variation within each
 concentration is a property of the data alone, with no model involved:
 
 ```{r}
@@ -1019,15 +1057,21 @@ choice of both the family and the candidate set.
 Not every equation suits every family. A model predicting negative values cannot
 be used with a response that must be positive, and `bayesnec` discards any model
 in a requested set that is unsuitable for the distribution of the response. This
-is why a set of twenty-three may return fewer than twenty-three fits, and why
+is why a set of twenty-four may return fewer than twenty-four fits, and why
 the `zero_bounded` set exists.
 
 Three rules account for most of the exclusions.
 
-Equations with no `bot` parameter, the `zero_bounded` set, approach zero and
-cannot go below it. `bnec()` excludes them under a log or logit link. They also
-cannot describe a Gaussian response that falls below zero, although `bnec()`
-does not exclude them for the Gaussian, so that choice is yours.
+Equations whose fitted mean falls to zero, the eleven of the `zero_bounded` set,
+approach zero and cannot go below it. `bnec()` excludes them under a log or logit
+link. Those eleven and the three linear-decay equations make up `bot_free`, the
+fourteen equations with no `bot` parameter whose mean changes with concentration,
+which is the wider group `models()` lists. The zero-asymptote equations are
+retained for a Gaussian response, and deliberately: the mean of a Gaussian is
+unconstrained because the data enter the likelihood only through the residual, so
+a curve that cannot fall below zero is still an ordinary description of a
+response that does, and the model averaging weighs that shape against the shapes
+with a free lower asymptote.
 
 Equations with a linear decay, whose names contain `lin`, decline without limit,
 so they cannot describe a response bounded below at zero under an identity link.
@@ -1071,8 +1115,17 @@ equivalently precise, equivalently wrong". Deleting is worse, because it removes
 the observations at the low end and biases every subsequent estimate of location
 upwards.
 
-`bayesnec` passes through the `cens()` term from `brms`, so the bound can be
-declared instead of disguised:
+`bayesnec` takes the `cens()` term from `brms`, so the bound can be declared
+instead of disguised. A censored reading is used as it was recorded, where an
+uncensored zero under a gamma or a beta is shifted off the boundary, and
+`check_fit()` gives `n_cens`, the number of censored readings in each group
+(`?bayesnecformula`, `?check_fit`). The eight zero yields shifted in the beta
+example above could be declared this way instead, provided the bound declared is
+the resolution of the measurement and not zero itself: a row left-censored at
+exactly zero under a gamma or a beta is refused, because neither distribution has
+probability beyond that bound. `vignette("example1")` works the choice through on
+the `alga` growth rates, fitting the same rows substituted at the bound,
+left-censored and interval-censored.
 
 ```{r}
 #| label: cens-demo
@@ -1141,6 +1194,14 @@ means something. Where you did not, zero inflation is the description the data
 support, and the second block should not be read as a concentration-response
 curve.
 
+For the two count families the package does not fit a second curve at all, which
+sharpens the distinction above. `zero_inflated_poisson` and
+`zero_inflated_negbinomial` are single-block families: the curve is fitted to the
+count mean, `brms` estimates one constant `zi` for the whole series, they take no
+survival equation and `disp()` is refused for them (`?bnec`). Of the
+zero-inflated families only `zero_inflated_beta` gives the zero block a curve of
+its own.
+
 `bayesnec` supplies `hurdle_gamma` for a positive continuous response with
 structural zeros, `hurdle_poisson` and `hurdle_negbinomial` for counts, and the
 zero-inflated beta, Poisson and negative binomial:
@@ -1151,8 +1212,13 @@ zero-inflated beta, Poisson and negative binomial:
 names(bayesnec:::mod_fams)
 ```
 
-`bnec_hurdle()` and `bnec_joint()` fit the two blocks. The worked example below
-fits one; the [`bayesnec` article on hurdle and zero-inflated
+Three functions fit a two-block family, and they differ in how the two blocks are
+estimated. `bnec()` fits both blocks in one model, with `crf(..., survival = )`
+naming the equation of the survival block. `bnec_hurdle()` fits the two blocks as
+two separate fits, which is what makes the crossed weights of `crossed_weights()`
+available. `bnec_joint()` then refits a selected pair of equations as one model.
+The worked example below uses the second; the [`bayesnec` article on hurdle and
+zero-inflated
 models](https://open-aims.github.io/bayesnec/dev/articles/example6.html) covers
 the rest, including the crossed weights of the two model sets and when the joint
 form is needed rather than the factorised one.
@@ -1223,8 +1289,12 @@ back <- function(z) exp(z) - offset
 
 `bnec_hurdle()` takes the formula for the growth block and fits a survival block
 alongside it. The same model set is used for both here, and `adapt_delta` is
-raised because the survival curve is determined mostly by two doses and samples
-awkwardly at the default.
+raised to 0.999, which is the value the `bayesnec` article on these data uses for
+every `nassarius` fit. Survival is determined mostly by the top two doses, and a
+smaller step size lets the sampler follow a curve that steep without the
+divergent transitions `check_sampling()` counts. What it does not do is make the
+curve less steep, so the width of the survival interval still reflects the two
+doses the estimate rests on; module 7 describes what a divergent transition is.
 
 ```{r}
 #| label: fit-hurdle
@@ -1232,7 +1302,7 @@ awkwardly at the default.
 set.seed(333)
 exp_6 <- bnec_hurdle(growth ~ crf(log_dose, model = c("nec3param", "ecxll3")),
                      data = snail, seed = 333,
-                     control = list(adapt_delta = 0.99))
+                     control = list(adapt_delta = 0.999))
 
 save(exp_6, file = "vignettes/fits/m5_exp_6.RData")
 ```
@@ -1254,8 +1324,19 @@ expected growth per individual *exposed*, which is growth multiplied by
 survival, and it is the endpoint a risk assessment asks about, because an
 individual that died did not grow.
 
-Growth and survival separate: growth declines from a no-effect estimate of about
-0.56 while survival holds to about 1.72, a factor of three. The combined
+`nec()` returns the same three estimates separately, with `which` naming the
+block, and these are the numbers read in the rest of this section.
+
+```{r}
+#| label: nass-estimates
+nsec_growth <- nec(exp_6, which = "growth", xform = back)
+nsec_survival <- nec(exp_6, which = "survival", xform = back)
+```
+
+Growth and survival separate: the growth block gives a no-effect estimate of
+`r sprintf("%.2f", nsec_growth[1])` and the survival block
+`r sprintf("%.2f", nsec_survival[1])`, a factor of
+`r round(nsec_survival[1] / nsec_growth[1])`. The combined
 estimate follows growth here, because growth is the more sensitive of the two
 and the combined endpoint is bounded by whichever declines first.
 
@@ -1272,13 +1353,46 @@ level of effort. Its shape comes almost entirely from the two doses where most s
 and the highest of those contributes no rows to a dataset of survivors.
 
 The growth block reproduces the mean at every dose and not the spread. Run
-`check_fit()` on `exp_6$growth` and the observed standard deviation is between
-about 0.4 and 0.65 of the simulated one at the lower doses, and about twice it at
-the two highest, which is the pattern *Modelling dispersion* below repairs on a
-gamma fit. That repair is not yet available here, because `bnec_hurdle()` copies
-a `disp()` term into the survival block as well, where a Bernoulli response has
-no dispersion parameter for it to model
-([`bayesnec` #410](https://github.com/open-AIMS/bayesnec/issues/410)).
+`check_fit()` on `exp_6$growth` and the observed standard deviation is smaller
+than the simulated one at the lower doses and larger at the two highest, which is
+the pattern *Modelling dispersion* below repairs on a gamma fit. The same repair
+applies here. A `disp()` term is written on the growth formula, and
+`bnec_hurdle()` fits it on the growth component and drops it from the survival
+component, where a Bernoulli response has no dispersion parameter to model
+(`?bnec_hurdle`).
+
+```{r}
+#| label: fit-hurdle-disp
+#| eval: false
+set.seed(333)
+exp_6_disp <- bnec_hurdle(growth ~ crf(log_dose, model = c("nec3param", "ecxll3")) +
+                            disp("power"),
+                          data = snail, seed = 333,
+                          control = list(adapt_delta = 0.999))
+
+save(exp_6_disp, file = "vignettes/fits/m5_exp_6_disp.RData")
+```
+
+```{r}
+#| label: load-fit-hurdle-disp
+load("vignettes/fits/m5_exp_6_disp.RData")
+```
+
+```{r}
+#| label: hurdle-disp-estimates
+rbind(`constant dispersion` = nsec_growth,
+      `disp("power")`       = nec(exp_6_disp, which = "growth", xform = back))
+```
+
+The estimate to report is the one from the fit whose spread is described, which
+is the second of these, as *Modelling dispersion* below also does with the gamma
+fit. Modelling the dispersion changes the growth estimate from
+`r sprintf("%.2f", nsec_growth[1])` to
+`r sprintf("%.3f", nec(exp_6_disp, which = "growth", xform = back)[1])`, and the
+direction is the one the gamma section describes: a fit simulating more
+variability at the control than the snails show places the significance reference
+low, and a reference placed low is crossed further along the curve. The survival
+block is fitted without the term, so its estimate is the same in both fits.
 
 ## Preparing the response
 
@@ -1384,10 +1498,10 @@ beta's support, which division by a maximum does by construction.
 Everything above chooses a family from what kind of quantity the response is.
 That is the right way to choose one, and on every dataset in this module the
 family chosen that way, with its variance free to be estimated, reproduced the
-*mean* of the curve at all or nearly all concentrations. On two of them it did
-not reproduce the spread: the beta fit of the PAM yields and the gamma fit of
-the luminescence plate fail `check_fit()` on `sd_ratio`, and so does the growth
-block of the hurdle fit. In none of the three does a different equation repair
+*mean* of the curve at all or nearly all concentrations. On three of them it did
+not reproduce the spread: the beta fit of the PAM yields, the gamma fit of the
+luminescence plate and the growth block of the hurdle fit all fail `check_fit()`
+on `sd_ratio`. In none of the three does a different equation repair
 it: every equation `bnec()` admits for each of them was fitted and checked
 (`scripts/screen_module5_models.R`). Modelling the dispersion is the remedy, and
 it is the last step in choosing how a response is modelled rather than an
@@ -1577,9 +1691,9 @@ concentrations on every dataset fitted here.
 Two things follow for practice. Check which distribution was used, because
 `bnec()` infers one where it is not told. And check that it reproduces the
 variability in the data as well as the mean. The beta and gamma fits in this
-module did not, whatever equation was used, and both were brought into agreement
-by modelling the dispersion; the growth block of the hurdle fit did not either,
-and cannot yet be repaired that way. The negative binomial and Gaussian fits
+module did not, whatever equation was used, and the growth block of the hurdle
+fit did not either; all three were brought into agreement by modelling the
+dispersion. The negative binomial and Gaussian fits
 reproduced both on the algal data, and on those data the equation mattered as
 much as the family. That second check is `check_fit()`, and module 7 runs it
 inside a complete analysis and reports what it found.

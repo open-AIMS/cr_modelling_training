@@ -208,7 +208,11 @@ set of functions `brms` provides for working with Bayesian model output.
 `bayesnec` has also been
 generalised well beyond the original: the supported response distributions now
 include the beta-binomial alongside the Gaussian, Poisson, binomial, gamma,
-negative binomial and beta of the original. The development version also supports some of the `brms` hurdle families.
+negative binomial and beta of the original. Version 3.0.0 accepts the Bernoulli
+family and six `brms` families that model the zeros of a response separately
+from its positive values: `hurdle_gamma`, `zero_inflated_beta`,
+`hurdle_poisson`, `hurdle_negbinomial`, `zero_inflated_poisson` and
+`zero_inflated_negbinomial`. Any other family is refused.
 
 Any `brms` family can in
 principle be added.
@@ -235,10 +239,15 @@ for (p in c("bayesnec", "brms", "cmdstanr", "rstan", "posterior")) {
 cat(sprintf("%-10s %s\n", "R", getRversion()))
 ```
 
-This course is built against the development version of `bayesnec`, which is
-newer than the release on CRAN. The development branch adds functions and changes
-some behaviour, and modules 7 and 8 use several functions that are not in the
-release.
+For a saved fit, `bnec_version(fit)` returns that record directly: the versions
+of `bayesnec`, `brms`, R and the Stan interface under which each equation was
+sampled, taken from the installation that fitted it and not from the session
+reading the object back.
+
+This course is built against `bayesnec` 3.0.0, which is newer than the release
+on CRAN. Every taught module from 2 to 8 calls at least one function the CRAN
+release 2.1.3.1 does not export, so the material needs 3.0.0 or later and will
+not run under the release.
 
 ## Documentation and support
 
@@ -256,6 +265,12 @@ preferring over any transcription of it, including the ones in this course.
 *Changelog* matters more than it usually does for a package under active
 development: estimator behaviour and default priors have both changed between
 recent versions.
+
+The article [*bayesnec v3: An R Package for Concentration–Response Modelling and
+Estimation of Toxicity
+Metrics*](https://open-aims.github.io/bayesnec/dev/articles/bayesnec-v3.html)
+sets out, call by call, what 3.0.0 changed from the CRAN release, which anyone
+with code written against 2.1.3.1 will need.
 
 ### The development site
 

@@ -48,9 +48,9 @@ models()$all
 The names divide into two prefixes. Those beginning `nec` are threshold models;
 those beginning `ecx` are smooth models with no threshold.
 
-![The threshold equations. Each is flat, or rising, up to a breakpoint and then declines, and the breakpoint is the *NEC*. They differ in the decline after it and in whether the response rises first.](images/vignette-fig-exmp2b-theoretical_nec_curves.jpg){#fig-necmods width=75% fig-align="center"}
+![The threshold equations. Each is flat, or rising, up to a breakpoint and then declines. They differ in the decline after it and in whether the response rises first. Drawn from the equations at fixed parameters, from `vignettes/exmp2b_theoretical_curves.R` in the `bayesnec` sources.](images/vignette-fig-exmp2b-theoretical_nec_curves.png){#fig-necmods width=75% fig-align="center"}
 
-![The smooth equations. None has a breakpoint, so the response changes from the lowest concentration onwards and each supports an **EC~x~** or an *NSEC* rather than an *NEC*. The two `ecxhormebc` equations rise before they decline.](images/vignette-fig-exmp2b-theoretical_ecx_curves.jpg){#fig-ecxmods width=75% fig-align="center"}
+![The smooth equations. None has a breakpoint, so each supports an **EC~x~** or an *NSEC* rather than an *NEC*. All but `ecxflat`, which is constant, change from the lowest concentration onwards, and the two `ecxhormebc` equations rise before they decline. Drawn as for @fig-necmods.](images/vignette-fig-exmp2b-theoretical_ecx_curves.png){#fig-ecxmods width=75% fig-align="center"}
 
 Fitted to the same response range the two shapes cross twice, so neither is
 uniformly the more conservative.
@@ -73,14 +73,14 @@ set and averaging across it to derive a model-averaged toxicity estimate.
 
 The parameters have been given consistent meanings across equations wherever
 possible, so that a parameter named `top` means the same thing in every model
-that has it. The equations range from two parameters, in the linear and
-exponential decay models `ecxlin` and `ecxexp`, to five in `nechorme4` and
-`ecxll5`.
+that has it. The equations range from one parameter, in the constant equation
+`ecxflat`, and two, in the linear and exponential decay models `ecxlin` and
+`ecxexp`, to five in `nechorme4`, `nechorme4pwr`, `ecxll5` and `ecxhormebc5`.
 
 | Symbol | Name | Meaning |
 |:--|:--|:-----|
 | $\tau$ | `top` | The y-intercept or upper plateau: the mean response at zero concentration. |
-| $\eta$ | `nec` | The no-effect concentration: the value of the predictor at which the threshold in the regression is estimated to lie. |
+| $\eta$ | `nec` | The threshold: the concentration at which the decline begins. It is the no-effect concentration in `nec3param`, `nec4param`, `neclin` and `necsigm`, and the *Hormesis* section covers what it means in the other six threshold equations. |
 | $\beta$ | `beta` | The exponential decay rate of the response, either from zero concentration or from $\eta$. |
 | $\delta$ | `bot` | The lower plateau: the response at infinite concentration. |
 | $\alpha$ | `slope` | The linear decay rate in `neclin` and `ecxlin`, or the rate of the initial increase in the hormesis models. |
@@ -102,9 +102,12 @@ $$
 
 ## Threshold models
 
-For models prefixed `nec`, the no-effect concentration is a parameter of the
-model itself, $\eta$, and is estimated directly, following the approach of
-@Fox2010.
+For the four threshold models without a hormesis term (`nec3param`, `nec4param`,
+`neclin` and `necsigm`), the no-effect concentration is a parameter of the model
+itself, $\eta$, and is estimated directly, following the approach of @Fox2010.
+The six threshold hormesis models estimate the same parameter, and in those it
+marks where the decline begins rather than where effect begins, for the reason
+the *Hormesis* section gives.
 
 ![Panel A of @fig-etnc2. The *NEC* ($\eta$) is the breakpoint itself. The EC10 is read from the curve and sits above it.](images/necmod_fox2010.jpg){#fig-necmod width=90% fig-align="center"}
 
@@ -116,8 +119,8 @@ exponential decline after the threshold, which is `nec3param`; `bayesnec` also
 provides a linear decline in `neclin`.
 
 These models can also be used to estimate an **EC~x~**, though the estimate of
-the threshold is what they are for. They are the only way to estimate a true
-no-effect concentration.
+the threshold is what they are for. Where the response does not rise first, they
+are the only way to estimate a true no-effect concentration.
 
 An **EC~x~** taken from a threshold equation and one taken from a smooth
 equation fitted to the same data will usually differ, and which is larger depends
@@ -138,8 +141,9 @@ fitting both and letting the data weight them.
 ## Smooth models
 
 Models prefixed with `ecx` are continuous or smooth curves. They have an
-intercept, the mean control response, but no threshold: the response begins to
-decline at any concentration above zero, at a rate set by the equation.
+intercept, the mean control response, but no threshold, so in all of them except
+`ecxflat` the response begins to decline at any concentration above zero, at a
+rate set by the equation.
 
 ![Panel B of @fig-etnc2. There is no breakpoint, so the only estimate the curve supports directly is an **EC~x~**.](images/ecxmod.jpg){#fig-ecxmod width=90% fig-align="center"}
 
@@ -150,6 +154,15 @@ sensitivity distribution modelling for deriving water quality criteria.
 In the strictest sense they are not appropriate for estimating a no-effect
 concentration, because an **EC~x~** value, by definition, represents an effect of
 size *x*.
+
+`ecxflat` is the exception in this group. It has a single parameter, the control
+level, and predicts the same response at every concentration, so it describes a
+series in which the response did not change over the range tested. It belongs to the `ecx`, `decline`
+and `all` sets, and so to the candidate set of most model-averaged fits. Weight
+on it is a result in itself: a constant describes the data about as well as the
+declining curves do. A constant curve never falls by 10%, so every **EC~x~** it
+contributes is censored at the top of the predictor range, which *Extracting
+estimates* below returns to.
 
 ## The no-significant-effect concentration
 
@@ -180,7 +193,7 @@ effect size the *NSEC* represents. It is the quantity that says whether an *NSEC
 is a no-effect estimate in any practical sense, or an estimate of a low
 effect.
 
-`nsec()` reports it as an attribute of the value it returns, and `ecnsec()`
+`nsec()` returns it as an attribute of the value it returns, and `ecnsec()`
 computes it directly:
 
 ```{r}
@@ -189,21 +202,37 @@ computes it directly:
 nsec_value <- nsec(bnec_fit)
 attr(nsec_value, "ecnsec_relativeP")
 
-# Pass the median alone: given all three quantiles, ecnsec() returns a
-# different and wrong answer (6.7% rather than 1.3% on this fit).
-ecnsec(bnec_fit, nsec = nsec_value["Q50"])
+ecnsec(bnec_fit)
 ```
 
 For the `nec3param` fit of module 2 the *NSEC* of 1.54 corresponds to an ECNSEC
 of 1.4%, with a 95% credible interval from 0.2% to 2.4%. The effect being allowed
 is small, and it is not zero.
 
-`ecnsec()` takes the same `type` argument as `ecx()`, described below, and
-measures against the same reference, so the two are on the same footing by
-construction. This matters for reporting: the current Australian and New Zealand
-method states that an *NSEC* whose measured effect size exceeds 20% should
-probably not be used to derive a guideline value [@warne2025], and the ECNSEC is
-how that condition is checked.
+The ECNSEC is computed draw by draw, each draw's effect size at its own *NSEC*,
+so the two quantities vary together. The effect at one stated concentration is a
+different question, and `epx()` answers it:
+
+```{r}
+#| label: epx-demo
+#| eval: false
+epx(bnec_fit, x = unname(nsec_value["Q50"]))
+```
+
+At the median *NSEC* of 1.54 that gives 1.3%, with an interval from 0 to 6.9%,
+about three times the width of the ECNSEC interval above. The concentration is
+held fixed here while the threshold varies from draw to draw, so the draws whose
+`nec` is above 1.54 contribute an effect of zero. Use `epx()` for the effect at a
+tested concentration, at a guideline value, or at an estimate taken from another
+study.
+
+`ecnsec()` takes the `type` argument of `ecx()`, described below, except
+`"direct"`, which names a response rather than a percentage, and measures against
+the same reference, so the two are on the same footing by construction. This
+matters for reporting: the current Australian and New Zealand method states that
+an *NSEC* whose measured effect size exceeds 20% should probably not be used to
+derive a guideline value [@warne2025], and the ECNSEC is how that condition is
+checked.
 
 ## The NSEC and the NOEC
 
@@ -272,6 +301,11 @@ control, and a significant deviation can occur well before the effect reaches th
 10% that an EC10 reports. Unless there is separate evidence that a 10% effect has
 no consequence for the population, an EC10 cannot be assumed protective.
 
+Where the question is a stated concentration rather than a stated effect,
+`exceedance()` gives the posterior probability that an estimate is below a
+stated threshold concentration, which is the form a risk assessment asks for. Module 7
+uses it on a measured exposure concentration.
+
 ## Hormesis
 
 Some equations in both groups allow an initial *increase* in the response at low
@@ -289,10 +323,63 @@ intersect(models()$hormesis, models()$nec)
 
 These assume an increase up to the threshold, linear in `nechorme`, `nechorme4`
 and `neclinhorme` and curved in `nechormepwr`, `nechorme4pwr` and
-`nechormepwr01`, and allow various decay functions after it. Hormesis raises no difficulty for the *NEC*, which remains
-the concentration at which the response begins to decline.
+`nechormepwr01`, and allow various decay functions after it.
 
-![Two threshold hormesis equations. The response rises linearly to the threshold and declines after it, so the *NEC* is still the breakpoint.](images/horme_nec.JPG){#fig-hormenec width=85% fig-align="center"}
+Hormesis changes what the `nec` parameter means in these six equations. It marks
+where the decline term starts, which is at or below the peak of the fitted curve,
+and the response there is above the control rather than equal to it
+(@fig-hormenec). A concentration at which the response is above the control is
+not a no-effect concentration, so `nec()` returns the *NSEC* of the fitted curve
+for these six equations, as it does for every equation in the `ecx` group, and
+`summary()` and `autoplot()` label the estimate *NSEC*. `curve_params()` returns
+the `nec` parameter itself, which is the quantity to quote when describing the
+fitted curve.
+
+```{r}
+#| label: fig-hormenec
+#| echo: false
+#| fig-height: 4
+#| fig-cap: "The `nec` parameter and the *NSEC* on a hormetic curve. The response rises to the `nec` parameter (dashed line), where it is above the control (dotted line), and declines after it. The *NSEC* (point) is the concentration at which the declining curve crosses a lower bound on the control response (solid line); in a fitted model that bound is the `sig_val` quantile of the control posterior, calculated separately for each posterior draw. The curve is drawn from the `nechorme` equation at fixed parameters, with no model fitted."
+# Drawn from pred_nechorme() as bayesnec writes it in R/pred_equations.R, at
+# parameters chosen to separate the nec parameter from the NSEC. No model is
+# fitted: the point is where each quantity falls on a hormetic curve.
+p_nechorme <- function(x, top = 1, slope = log(0.35), beta = log(1.2),
+                       nec = 1) {
+  (top + exp(slope) * x) * exp(-exp(beta) * (x - nec) * ifelse(x < nec, 0, 1))
+}
+
+x <- seq(0, 3, length.out = 2000)
+y <- p_nechorme(x)
+control <- y[1]
+bound <- control * 0.97
+nec_par <- 1
+
+# The declining limb crosses the bound once. Interpolate within the grid
+# interval, as crossing_x() does inside nsec().
+s <- sign(y - bound)
+i <- which(s[-1] != s[-length(s)] & x[-length(x)] > nec_par)[1]
+nsec_x <- x[i] + (y[i] - bound) / (y[i] - y[i + 1]) * (x[i + 1] - x[i])
+
+ggplot(data.frame(x = x, y = y), aes(x, y)) +
+  geom_hline(yintercept = control, colour = "grey55", linetype = "dotted") +
+  geom_hline(yintercept = bound, colour = "#c1440e", linewidth = 0.45) +
+  geom_vline(xintercept = nec_par, colour = "#1b6ca8", linetype = "dashed",
+             linewidth = 0.45) +
+  geom_line(linewidth = 0.8) +
+  geom_point(data = data.frame(x = nsec_x, y = bound), colour = "#c1440e",
+             size = 2.2) +
+  annotate("text", x = 3, y = control, label = "control", hjust = 1,
+           vjust = -0.6, size = 3, colour = "grey45") +
+  annotate("text", x = 3, y = bound, label = "lower bound on the control",
+           hjust = 1, vjust = 1.6, size = 3, colour = "#c1440e") +
+  annotate("text", x = nec_par, y = max(y), label = "nec parameter  ",
+           hjust = 1, vjust = 0, size = 3, colour = "#1b6ca8") +
+  annotate("text", x = nsec_x, y = bound, label = "  NSEC", hjust = 0,
+           vjust = -0.8, size = 3, colour = "#c1440e") +
+  expand_limits(y = max(y) * 1.08) +
+  labs(x = "concentration", y = "response") +
+  theme_classic()
+```
 
 The smooth hormesis models are:
 
@@ -306,8 +393,9 @@ intersect(models()$hormesis, models()$ecx)
 These do raise a difficulty for **EC~x~**, because an effect has to be measured
 against something, and a hormetic curve offers two candidates: the control, and
 the peak of the curve. `bayesnec` measures every **EC~x~**, *NSEC* and ECNSEC
-from the control, the predicted mean at the lowest concentration in the data,
-taken separately for each posterior draw. The two references coincide for a
+from the control, the predicted mean at the lowest concentration in the data or
+at the concentration given to `bnec()` as `x_control`, taken separately for each
+posterior draw. The two references coincide for a
 monotonically declining curve and differ for a hormetic one, so this choice
 changes the reported **EC~x~** for a hormesis equation and no other. Panel D
 of @fig-ecx-types draws the two references on a hormetic curve.
@@ -317,6 +405,14 @@ of @fig-ecx-types draws the two references on a hormetic curve.
 Three functions extract toxicity estimates from a fitted model: `nec()`, `ecx()`
 and `nsec()`. The arguments described below are those that require a decision;
 the help files, which are the authoritative source, document the rest.
+
+All three report a censored estimate as a bound rather than a number. Where the
+curve does not reach the target within the predictor range in some posterior
+draws, the estimate is returned with `bound` of `">="` or `"<="`, and a warning
+gives the number of draws affected out of the number computed. A bound is a
+statement that the quantity is beyond the range tested, and not a value to report
+as an estimate. Module 4 meets this first through `ecxflat`, whose every ECx is
+censored at the top of the range.
 
 ### `nec()`
 
@@ -329,10 +425,15 @@ summarising its posterior.
 signature("nec")
 ```
 
-`posterior` returns the full posterior sample rather than a summary. `xform`
-applies a function to the returned values, which is how estimates are returned to
-the original scale when the predictor was transformed in the formula. `prob_vals`
+`posterior` returns the full posterior sample rather than a summary. `prob_vals`
 sets the quantiles summarised, by default the median and a 95% credible interval.
+
+Where the predictor was transformed in the formula, as in `crf(log(x), ...)`,
+every estimator returns the estimate on the scale the concentrations were
+recorded on, and `x_scale = "fitted"` returns it on the transformed scale.
+`xform` applies a further function to whichever of the two is returned, and gives
+a warning where it is applied to a recorded concentration. Module 7 works the
+choice through on a logged predictor.
 
 `nec()` applies only to models that have the parameter. Calling it on a smooth
 model is an error rather than a silent substitution.
@@ -356,18 +457,24 @@ response value rather than a percentage and returns the concentration at which
 the curve reaches it.
 
 `resolution` sets the number of predictor values over which the crossing is
-located, and defaults to 200. `x_range` allows estimates outside the observed
+located, and defaults to 500. `x_range` allows estimates outside the observed
 range of the predictor, which should be used deliberately, since it extrapolates
-the fitted curve.
+the fitted curve. `extrapolate` is the other way of asking for one: it sets the
+bound beyond which a draw is treated as censored, and a number given to it adds
+points to the grid at the spacing the grid already uses, so the search extends
+past the tested range without coarsening the grid inside it.
 
 Every one of these measures *from* the control, which `bayesnec` takes to be the
-predicted mean at the lowest concentration in the data, evaluated separately for
+predicted mean at the lowest concentration in the data, or at the concentration
+given to `bnec()` as `x_control`, evaluated separately for
 each posterior draw. `type` names what the percentage is measured *towards*. The
 control is identified by its position in the series rather than by its value,
 which keeps the convention intact under the usual preparation in which a small
 constant is added to the concentrations so that a zero control can be plotted on
-a logarithmic axis. An experiment whose lowest treatment is not a control is
-being analysed as though it were, and should say so.
+a logarithmic axis. Where the lowest treatment is not a control, name the control
+concentration in `x_control` instead of analysing the series as though it were
+one; `bnec()` gives a message where that concentration is below the lowest
+observed value, since the curve is then extrapolated to it.
 
 The distance from the control to the reference is the **span** the percentage is
 taken over, and the four types differ only in it.
@@ -459,7 +566,7 @@ cross$w <- wid[cross$span]
 lab <- c(absolute = 'type = "absolute": control to 0',
          relative = 'type = "relative": control to bot',
          range = 'type = "range": control to the lowest response predicted',
-         maximum = 'the reference before 2.2.0: curve maximum to 0')
+         maximum = 'the reference before 3.0.0: curve maximum to 0')
 cols <- c(absolute = "#1b6ca8", relative = "#c1440e",
           range = "#009E73", maximum = "#8a5fa8")
 
@@ -514,7 +621,7 @@ and the curve crosses it twice, at 0.77 and 2.50. A target crossed twice does
 not identify a single concentration, which is the reason for measuring from the
 control.
 
-Three changes arrived in `bayesnec` 2.2.0 and matter when returning to an older
+Three changes arrived in `bayesnec` 3.0.0 and matter when returning to an older
 analysis.
 
 `"range"` computes what `"relative"` computed up to version 2.1.3, with one
@@ -531,8 +638,8 @@ agrees with `"absolute"`. Under a gaussian response, the only family `bnec()`
 accepts that is unbounded below, there is nothing finite to measure towards, and the call is refused with a message naming
 `"absolute"` and `"range"` as the two types that still apply.
 
-The `hormesis_def` argument has been removed from `ecx()`, `nsec()`, `ecnsec()`
-and the comparison functions. It selected between the control and the peak as
+The `hormesis_def` argument has been removed from `ecx()`, `nsec()`, `ecnsec()`,
+`compare_estimates()` and `compare_posterior()`. It selected between the control and the peak as
 the reference, and with the control always the reference it selected nothing. A
 call still passing it is refused by name rather than ignored.
 
@@ -545,8 +652,10 @@ signature("nsec")
 ```
 
 `sig_val` is the quantile of the control posterior used to define a significant
-decline, defaulting to 0.01, that is 99% certainty of a decline relative to the
-control. That value generally produces sensible results. Where it does not, the
+decline. Its default is `NULL`, which takes the value given to `bnec()` and
+stored with the fit, 0.01 unless it was changed there, that is 99% certainty of a
+decline relative to the control. An *NSEC* is therefore computed at the same
+level the fit was made under, whichever function returns it. That value generally produces sensible results. Where it does not, the
 better response in a guideline-derivation context is usually to reconsider
 whether the statistical model fits the data, rather than to adjust the
 significance level. Other values may be appropriate in other decision contexts.

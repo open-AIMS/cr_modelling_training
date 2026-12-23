@@ -52,24 +52,8 @@ FORCE <- "--force" %in% commandArgs(trailingOnly = TRUE)
 out_dir <- "vignettes/fits"
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
-# The formula environment is reset before saving, for the reason recorded in
-# scripts/generate_taught_fits.R: a saved formula keeps a reference to the
-# environment it was written in, and here that environment holds every other
-# fit made by this script.
-strip_formula_env <- function(x) {
-  clean <- function(f) { environment(f) <- new.env(parent = globalenv()); f }
-  if (inherits(x, "bayesmanecfit")) {
-    x$mod_fits <- lapply(x$mod_fits, function(m) {
-      m$bayesnecformula <- clean(m$bayesnecformula); m
-    })
-  } else if (!is.null(x$bayesnecformula)) {
-    x$bayesnecformula <- clean(x$bayesnecformula)
-  }
-  x
-}
-
 save_fit <- function(obj, name) {
-  assign(name, strip_formula_env(obj))
+  assign(name, obj)
   path <- file.path(out_dir, paste0("m5_", name, ".RData"))
   save(list = name, file = path)
   message(sprintf("  wrote %-22s %5.1f MB", basename(path),
@@ -162,14 +146,29 @@ if (needed("exp_4_disp")) {
   save_fit(exp_4_disp, "exp_4_disp")
 }
 
-# adapt_delta is raised because the survival curve is determined by the top two
-# doses and samples awkwardly at the default.
+# adapt_delta is 0.999 because the survival curve is determined by the top two
+# doses: at 0.99 the two survival equations returned 12 and 28 divergent
+# transitions of 8,000 draws, which check_sampling() counts as a failure. The
+# bayesnec article on these data uses 0.999 for every nassarius fit.
 if (needed("exp_6")) {
   message("  hurdle gamma: nassarius contaminant A")
   exp_6 <- bnec_hurdle(growth ~ crf(log_dose, model = c("nec3param", "ecxll3")),
                        data = snail, seed = 333,
-                       control = list(adapt_delta = 0.99))
+                       control = list(adapt_delta = 0.999))
   save_fit(exp_6, "exp_6")
+}
+
+# The same hurdle fit with the growth block's dispersion modelled on its fitted
+# mean. bnec_hurdle() applies a disp() term to the growth component and drops it
+# from the survival component, so exp_6 above is the constant-dispersion
+# comparison on the same data and the same equations.
+if (needed("exp_6_disp")) {
+  message("  hurdle gamma with disp(\"power\"): nassarius contaminant A")
+  exp_6_disp <- bnec_hurdle(
+    growth ~ crf(log_dose, model = c("nec3param", "ecxll3")) + disp("power"),
+    data = snail, seed = 333,
+    control = list(adapt_delta = 0.999))
+  save_fit(exp_6_disp, "exp_6_disp")
 }
 
 message("done in ", format(round(difftime(Sys.time(), t0), 1)))

@@ -17,6 +17,7 @@ options(brms.backend = "cmdstanr")
 ```
 
 [e8]: https://open-aims.github.io/bayesnec/dev/articles/example8.html
+[v3]: https://open-aims.github.io/bayesnec/dev/articles/bayesnec-v3.html
 [gs]: https://github.com/open-AIMS/grouping-structures
 
 ## Background
@@ -112,36 +113,62 @@ or at both. A deviation that pushes the mean outside those bounds describes an
 impossible response, which matters below.
 
 The choice between the two follows directly from the distinction above.
-Within-concentration groupings take a deviation on the intercept alone, because a
-tank sits at one concentration and the data contain no information about how the
-rest of the curve varies between tanks. Across-concentration groupings can take a
-deviation on the whole curve, because each level spans the concentration range.
+A within-concentration grouping cannot take a deviation on the whole curve,
+because a tank sits at one concentration and the data contain no information
+about how the rest of the curve varies between tanks. Its mean can only be
+displaced from the curve, and the displacement takes one of two forms. Where the
+observations of a vessel share a condition acting on the response, such as the
+light or the food in a tank, the vessel is displaced vertically, by the same
+proportion at every concentration. Where they share the vessel's dose, such as
+one prepared dilution read in several wells, an error in that dose displaces the
+vessel horizontally, along the concentration axis. Which form a design needs
+follows from what its vessels share, and the two are distinguishable in the data
+because a horizontal shift changes the response by about the slope of the curve
+times the shift, so it does nothing where the curve is flat, while a vertical one
+changes the response by the same proportion everywhere, the control included.
+
+Across-concentration groupings can take a deviation on the whole curve, because
+each level spans the concentration range.
 
 ## Group-level terms in `bayesnec`
 
-Three forms are available, and they differ in how much of the curve is allowed to
+Four forms are available, and they differ in how much of the curve is allowed to
 vary.
 
 ```{r}
 #| label: term-syntax
 #| eval: false
 y ~ crf(x, model = "nec4param") + ogl(tank)        # the whole curve is displaced
+y ~ crf(x, model = "nec4param") + hgl(tank)        # the curve shifts along the x axis
 y ~ crf(x, model = "nec4param") + (top | tank)     # one named parameter varies
 y ~ crf(x, model = "nec4param") + pgl(plate)       # every parameter varies
 ```
 
 `ogl()` adds an **o**ffset at the **g**roup **l**evel: the whole fitted curve is
-displaced up or down for each level, keeping its shape. `(par | group)` uses the
+displaced up or down for each level, keeping its shape. `hgl()` shifts it
+**h**orizontally at the **g**roup **l**evel, along the concentration axis, which
+is the term for the vessels that share a prepared dose. `(par | group)` uses the
 ordinary `brms` syntax to place a deviation on one named parameter. `pgl()`
 places a deviation on every **p**arameter of the equation at the **g**roup
 **l**evel, which fits a separate curve shape for each level.
 
+`hgl()` places its deviation on `nec` in an NEC equation and on `ec50` in an ECx
+equation, choosing for each equation of a set. Each equation's curve is a
+function of `x - nec` or `x - ec50`, so a deviation on that parameter shifts the
+curve along the axis; it does not mean that a vessel has a threshold or an EC50
+of its own. An equation with neither parameter leaves the term out.
+
 `(par | group)` names a parameter, and a model set is a set of equations that do
 not all have the same parameters: `bot` belongs to `nec4param` and not to
-`nec3param`. Where the named parameter is absent the term is dropped for that
-equation and the fit goes ahead without it, reported by a message that is easily
-lost in Stan's compilation output. `check_formula(f, data, run_par_checks =
-TRUE)` reports it for every equation of the set before anything is fitted.
+`nec3param`. Where the named parameter is absent the term is left out of that
+equation. Every equation must keep at least one group-level term on every
+grouping variable a term names, and an `ogl()` or `pgl()` term on that variable
+counts. An equation left with none would be fitted as one curve pooled over the
+levels while the rest of the set fits the curve of a typical level, so `bnec()`
+excludes it before fitting, with a message, and `bnec_record()` records the
+reason. A call from which every equation is excluded is refused.
+`check_formula(f, data, run_par_checks = TRUE)` reports which parameters are
+missing from which equation of the set before anything is fitted.
 
 ### Deviations that cannot leave the support
 
@@ -267,14 +294,22 @@ and the first states that intention directly. The response here includes
 negative values, so it is fitted with a Gaussian family, and the offset is
 added directly for the reason *Deviations that cannot leave the support* gives.
 
+The vertical form is the right one for these containers. They are replicated
+flow-through exposures, so what the fragments of one container share is the
+condition inside it, and that acts on the response. Where the replicates of a
+concentration instead share a prepared dilution, as the wells of a plate do, the
+displacement is horizontal and `hgl(groupvar)` is the term; the copper arm below
+uses it on the wells of each dilution.
+
 ```{r}
 #| label: tbl-ogl-compare
 #| tbl-cap: "The intercept-only deviation compared against the same equation fitted without it."
 read.csv("vignettes/data/grouping_ogl_compare.csv") |> kable()
 ```
 
-The comparison is by leave-one-out cross-validation, as module 4 describes, and
-it reports two things that do not say the same. The pseudo-BMA weight favours
+The comparison is by leave-one-out cross-validation, as module 4 describes,
+leaving out one observation at a time, and it reports two things that do not say
+the same. The pseudo-BMA weight favours
 the grouped fit at 0.811 against 0.189. The difference in expected log
 predictive density is 2.4 with a standard error of 2.2, which is about one
 standard error, so these data support the container term weakly rather than
@@ -282,6 +317,29 @@ decisively. Twenty containers over five concentrations, holding 97 observations
 between them, is a small amount of information about between-container
 variation, and the weight on its own would have read as stronger evidence than
 that.
+
+What the score leaves out matters here, and it matters most for a grouping of
+this kind. Leave out one fragment and its container's own deviation, estimated
+from the container's other fragments, still describes it, so the score asks how
+well the fit predicts a replicate of a container it has already seen. Leave the
+container out whole and it asks how well the population curve predicts a
+container the fit has not seen, which is the question a toxicity estimate rests
+on. From 3.0.0, `bnec()` weights a model *set* the second way wherever each level
+of a group-level term sits at one concentration, integrating the level's
+deviation out by numerical quadrature. The two fits compared above are single
+equations rather than a set, so neither records that score, and the table is the
+observation-level comparison throughout.
+
+The two scores do not always agree. On a simulated tank set of seven
+concentrations with three tanks at each and a tank standard deviation of 0.5,
+`bayesnec` reports that `ecxlin`, a straight line that misses the threshold in
+the data, took 0.19 of the model weight under the observation score and under
+0.01 under the leave-tank-out score, and that the model-averaged no-effect
+estimate was 1.08 (0.26–1.29) under the first and 1.16 (0.80–1.29) under the
+second ([*What is new in version 3*][v3], under *Model weights under a
+within-concentration group term*). Where the importance-sampling approximation behind either score is
+in doubt, `kfold_groups()` computes an exact score by refitting without each fold
+of levels, which needs one refit of the equation per fold.
 
 Each fit is drawn with the mean of each container marked, since that mean is
 the quantity `ogl(groupvar)` gives a deviation to.
@@ -373,8 +431,8 @@ The design replicates at three scales, and each is a different problem.
 
 | unit | what it is | spans the series | route |
 |---|---|---|---|
-| `conc_group` | the four wells at one concentration on one plate | no | `ogl()` |
-| `plate` | one complete test | yes | `ogl()`, `pgl()`, `(par \| group)` |
+| `conc_group` | the four wells at one concentration on one plate | no | `hgl()`, or `ogl()` |
+| `plate` | one complete test | yes | `ogl()`, `hgl()`, `pgl()`, `(par \| group)` |
 | `toxicant` | copper or zinc | yes, and of interest in itself | `bnec_group()` |
 
 The first is the within-concentration case the coral colour example above
@@ -613,7 +671,7 @@ will not reverse a difference of this size.
 ```{r}
 #| label: fig-plate-curves
 #| fig-height: 6
-#| fig-cap: "The same equation fitted with no grouping term and with three. Points are the observed readings, the line the fitted curve, the band its 95% credible interval and the dashed line the N(S)EC."
+#| fig-cap: "The same equation fitted with no grouping term and with three. Points are the observed readings, the line the population curve with every deviation at zero, the band its 95% credible interval and the dashed line the N(S)EC. The N(S)EC of a grouped fit is estimated from the observed plates' own curves, so it need not fall where the drawn curve leaves its control band."
 plate_levels <- c("no group term", "ogl(plate)", "pgl(plate)",
                   "ogl(plate) + (ec50 | batch)")
 plate_curves <- read.csv("vignettes/data/grouping_plate_curves.csv") |>
@@ -623,11 +681,16 @@ plate_nsec <- read.csv("vignettes/data/grouping_plate_estimates.csv") |>
   filter(estimate == "NSEC") |>
   mutate(fit = factor(fit, levels = plate_levels))
 
-ggplot(plate_curves, aes(x = x)) +
-  geom_ribbon(aes(ymin = Q2.5, ymax = Q97.5), fill = "grey80", alpha = 0.6) +
+# `y_ci` traces the credible band as a closed polygon, so it has twice as many
+# rows as the curve does and `y_e` is NA on the return half. The observations
+# are read from their own file rather than from this frame, which would hold
+# four copies of them.
+ggplot(plate_curves, aes(x = x_e)) +
+  geom_polygon(aes(y = y_ci), fill = "grey80", colour = NA, alpha = 0.6) +
   geom_point(data = plate_obs, aes(x = conc, y = rlu_cens), alpha = 0.25,
              size = 0.8) +
-  geom_line(aes(y = Estimate), colour = "#2c6a5a", linewidth = 0.8) +
+  geom_line(data = filter(plate_curves, !is.na(y_e)), aes(y = y_e),
+            colour = "#2c6a5a", linewidth = 0.8) +
   geom_vline(data = plate_nsec, aes(xintercept = Q50), linetype = 2,
              colour = "grey40") +
   facet_wrap(~fit, ncol = 2) +
@@ -643,21 +706,42 @@ well determined. With any of the three grouped terms that spread is attributed
 to the grouping instead, and the control band widens towards the range the
 control readings themselves span.
 
-That is the mechanism behind the threshold estimates. The N(S)EC is read
-where the fitted curve leaves the lower bound of the control, so a narrow
-control band is crossed early and a wide one late. The rule sits well to the
-left of the shoulder in the ungrouped panel and at the shoulder in the other
-three.
+What the drawn band is, and what the estimates are, part company once a plate
+term is in the formula. The band is the population curve with every plate
+deviation at zero, so it is the credible interval of the mean response of a
+typical plate. A plate spans the concentration series, so `ecx()` and `nsec()`
+instead predict the curve of each plate that was tested, with that plate's own
+deviations, and measure it against that plate's own control, which is its fitted
+mean at its lowest concentration. The sixteen estimates are then combined by
+giving each posterior draw to one plate in proportion to the plate's number of
+observations, so the result describes the plates that were tested rather than a
+new one. `pool` selects another combination, and `pool = "none"` returns one
+estimate per plate; `x_control` sets the concentration each plate's control is
+read at, and defaults to each plate's own.
 
-The standard deviations say what differs. `ecxll4` is
+Two things follow for a reader of the table below. The spread between plates is
+inside the estimate, not only inside the band, so a plate term widens the
+interval of a threshold even where it leaves the median where it was. And the
+dashed line in the figure above is a summary of the sixteen plates' crossings,
+while the curve beside it is the population curve, so the line need not fall
+where the drawn curve leaves its control band.
+
+The standard deviations say what differs between the plates. `ecxll4` is
 `bot + (top - bot) / (1 + exp(exp(beta) * (x - ec50)))`, so `pgl()` estimates
 four of them.
 
 ```{r}
 #| label: tbl-plate-sd
-#| tbl-cap: "Group-level standard deviations, on the scale each deviation is applied on. ogl() estimates one; pgl() estimates one for every parameter of the equation; the batch fit estimates one on each of its two groupings."
+#| tbl-cap: "Group-level standard deviations from `group_level_sd()`, on the scale each deviation is applied on, as a posterior median and 95% credible interval. ogl() estimates one; pgl() estimates one for every parameter of the equation; the batch fit estimates one on each of its two groupings."
 read.csv("vignettes/data/grouping_plate_sd.csv") |> kable()
 ```
+
+`summary()` does not print these, and `group_level_sd()` is what returns them.
+On a model set it gives one row per equation, grouping and parameter, with the
+equation's model weight beside each standard deviation, which is the caveat the
+reading below needs: a standard deviation from an equation with almost no weight
+describes that equation's curve and says little about the model-averaged
+estimates. Each fit here is a single equation, so each weight is 1.
 
 `ogl(plate)` puts the between-plate difference at 0.424 on the log scale the
 deviation is applied on, a factor of 1.53 in luminescence. The batch fit keeps a
@@ -703,18 +787,21 @@ The batch fit is the more exact statement and `pgl(plate)` is the one this
 module uses, for two reasons beyond the predictive density.
 
 `(ec50 | batch)` names a parameter, and the parameter that sets where a curve
-falls does not have one name across the model set. Ten of the 23 equations have
-`ec50`, ten have `nec`, and `ecxlin`, `ecxexp` and `ecxsigm` have neither. In
-the `decline` set that is eight, three and three. A term written `(ec50 | batch)`
-would therefore be fitted on eight equations of that set, dropped with a message
-on three, and have nothing to attach to on the remaining three, so the set would
-be averaged over equations making different claims about the batches.
-`check_formula()` reports which, as *Group-level terms in `bayesnec`* describes.
+falls does not have one name across the model set. Ten of the 24 equations have
+`ec50`, ten have `nec`, and `ecxlin`, `ecxexp`, `ecxsigm` and `ecxflat` have
+neither. In the `decline` set that is eight, three and four. A term written
+`(ec50 | batch)` would therefore be fitted on eight equations of that set and
+left out of the other seven, which `bnec()` then excludes before fitting because
+they keep no term on `batch` at all. `check_formula()` reports which parameters
+are missing from which equation, as *Group-level terms in `bayesnec`* describes.
 
-`pgl()` places a deviation on every parameter the equation has, whatever they
-are called, so it makes the same claim about every equation of a set. That is
-what recommends it for a workflow that fits a model set rather than one
-equation.
+Two terms avoid the problem, in different ways. `pgl()` places a deviation on
+every parameter the equation has, whatever they are called, so it makes the same
+claim about every equation of a set. `hgl()` places a horizontal deviation
+without the parameter being named, choosing `nec` or `ec50` for each equation,
+so it states the positional shift the batches show and nothing else. On this
+design `hgl(batch)` is the exact statement that `(ec50 | batch)` was reaching
+for, and it is available across the whole set.
 
 That generality has two consequences. The first is the one *The number of
 levels a deviation needs* gives: four standard deviations estimated from sixteen
@@ -757,13 +844,18 @@ a factor covariate asks for a curve, and a toxicity estimate, for each level.
 level of a factor and model-averages within each level, so the equation
 describing one level need not be the equation describing another.
 
-An interaction term written inside a `bayesnecformula` remains unavailable, and
-the reason is the one `bnec_group()` addresses. A model set is a set of
-different equations, so an interaction would have to be defined separately for
-each of them at every level, and where the levels differ in functional form the
-result is not one curve with level-specific parameters. Fitting the levels
-separately lets each level take its own equation rather than assuming that they
-share one.
+An interaction term cannot be written inside a `bayesnecformula`, and the reason
+is the one `bnec_group()` addresses. A model set is a set of different equations,
+so an interaction would have to be defined separately for each of them at every
+level, and where the levels differ in functional form the result is not one curve
+with level-specific parameters. Fitting the levels separately lets each level
+take its own equation rather than assuming that they share one.
+
+An interaction is still available, in two steps rather than one. `bnec_joint()`
+takes a fitted `bnec_group()` object and refits the equation each level favoured
+as a single model, in which every curve parameter takes a value for each level,
+estimated in one posterior. The levels have to be fitted separately first, and
+their weights are what says whether one equation across them is defensible.
 
 Two routes are used below, and they answer different questions.
 
@@ -778,44 +870,48 @@ and returns one model-averaged fit per level.
 zn_cu_15 <- droplevels(subset(lum31, minutes == 15))
 
 fits_tox <- bnec_group(
-  rlu_cens | cens(censoring) ~ crf(log(conc), "all") + ogl(plate) +
-    disp("power"),
+  rlu_cens | cens(censoring) ~ crf(log(conc), "all") + pgl(plate) +
+    hgl(conc_group) + disp("power"),
   data = zn_cu_15, group_var = "toxicant",
   family = Gamma(link = "identity"),
-  chains = 4, iter = 5000, warmup = 4000, seed = 228,
+  iter = 2e4, warmup = 1.6e4, thin = 2, seed = 228, refresh = 0,
   control = list(adapt_delta = 0.99))
 ```
 
 That is the bioluminescent assay again, now taking its third scale of
 replication. Copper and zinc are two contaminants of interest rather than a
-sample from a population of metals, so they are levels and not a grouping. The
-plate term stays, because gain differs between plates within each metal; a plate
-term is not placed across the copper-against-zinc contrast, since the two arms
-were read at different gains and their relative light units are not comparable.
-`model = "all"` rather than `decline`, because zinc rises above its control at
-low concentrations.
+sample from a population of metals, so they are levels and not a grouping. A
+plate term is not placed across the copper-against-zinc contrast, since the two
+arms were read at different gains and their relative light units are not
+comparable. `model = "all"` rather than `decline`, because zinc rises above its
+control at low concentrations.
 
-The term is `ogl(plate)` although the section above found `pgl(plate)` the
-better description of the copper plates, and the first reason is run time.
-`ogl()` estimates one standard deviation and one deviation per level. `pgl()`
-estimates one of each for every parameter of the equation, so on a
-four-parameter equation over sixteen plates it samples 4 standard deviations and
-64 deviations where `ogl()` samples 1 and 16. Here that is asked of fifteen
-equations at each of two levels, which is thirty fits. The
-[`open-AIMS/grouping-structures`][gs] compendium, which runs the fits behind the
-`bayesnec` grouping vignette, measured 22.2 hours of sampling across the 189
-fits of that vignette, thirty of which are this call; a `pgl()` version would
-add those parameters to each of the thirty.
+Both scales of replication within a metal are in this formula, each with the
+term the sections above settled on. `pgl(plate)` is the repeated test, whose
+curve can differ between plates in shape as well as in height.
+`hgl(conc_group)` is the four wells of one dilution, which share a prepared dose
+and are displaced along the concentration axis together. The two are not
+interchangeable: with `ogl(plate)` in place of `pgl(plate)`, each dilution's
+deviation would also have to describe its own plate's position along that axis,
+and the two shifts are not separable.
 
-The second reason is that this is the call the [grouping and factor covariates
-vignette][e8] in `bayesnec` makes, so the estimates below can be read against
-the ones published with it.
+That generality has a price in sampling time. `pgl()` estimates a standard
+deviation and one deviation per level for every parameter of the equation, so on
+a four-parameter equation over sixteen plates it samples 4 standard deviations
+and 64 deviations where `ogl()` samples 1 and 16, and `hgl()` adds one more of
+each over the dilutions. Here that is asked of the whole model set at each of two
+levels. The [`open-AIMS/grouping-structures`][gs] compendium, which runs the fits
+behind the `bayesnec` grouping vignette, measured 22.2 hours of sampling across
+the 189 fits of that vignette.
+
+This is also the call the [grouping and factor covariates vignette][e8] in
+`bayesnec` makes, so the estimates below can be read against the ones published
+with it.
 
 This is the one `bayesnec` call in the module that names its sampler settings,
-and it names them for the same reason. That vignette's fits are run as cluster
-jobs and stored, and this module reads the stored fit rather than sampling. The
-closing section says how. Every other `bnec()` fit in this module samples at
-`bnec()`'s defaults.
+and it names them for the same reason. Those fits are sampled on a cluster, and
+this module reads the saved fit rather than sampling. The closing section says
+how. Every other `bnec()` fit in this module samples at `bnec()`'s defaults.
 
 ```{r}
 #| label: tbl-tox-weights
@@ -835,16 +931,34 @@ the single curve they would be shrunk towards is not one the data agree on.
 
 No equation of the `nec` group takes weight at either level, so the
 model-averaged threshold reported below is an NSEC throughout rather than a
-mixture of NEC and NSEC estimates.
+mixture of NEC and NSEC estimates. `ecxflat`, which is in the default set and
+has `top` and nothing else, would behave the same way: its no-effect estimate is
+an NSEC, and every ECx from a curve that does not decline is censored.
+
+The table above reads the two levels one at a time.
+`crossed_group_weights()` reads them together. The levels share no parameters
+and partition the data, so the expected log predictive density of a pair of
+per-level equations is the sum of their two values, and the weight of the pair
+is the product of the two weights. `per_level` holds the weights the table
+above shows, `best_combination` names the pair the two metals favour together,
+and `diagonal` rescales the combinations that use one equation at both levels,
+whose highest entry is the single equation that best describes the two arms.
+
+```{r}
+#| label: tox-crossed
+#| echo: false
+#| comment: ""
+cat(readLines("vignettes/data/grouping_tox_crossed.txt"), sep = "\n")
+```
 
 ```{r}
 #| label: fig-tox-curves
 #| fig-height: 5.5
-#| fig-cap: "Copper and zinc fitted separately, with the observed readings. The dashed vertical line is the N(S)EC of the table above. Each panel has its own axes, because the two metals differ in potency by an order of magnitude and the two arms were read at different gains."
+#| fig-cap: "Copper and zinc fitted separately, with the observed readings. The curve and band are the population curve, with every plate and dilution deviation at zero. The dashed vertical line is the N(S)EC of the table above, which is estimated from the observed plates' own curves, so it need not fall where the drawn curve leaves its control band. Each panel has its own axes, because the two metals differ in potency by an order of magnitude and the two arms were read at different gains."
 # The N(S)EC is taken from the estimates table rather than from the `nec_vals`
 # column of the plot data, so that the line and the table are the same number.
-# Both are posterior summaries of the same quantity, computed from different
-# draws, and they differ in the third significant figure.
+# The two are different quantities: `nec_vals` belongs to the drawn population
+# curve, and `nsec()` mixes the estimates of the observed plates.
 tox_nsec <- read.csv("vignettes/data/grouping_tox_estimates.csv") |>
   filter(estimate == "NSEC") |>
   rename(fit = toxicant)
@@ -922,9 +1036,18 @@ read.csv("vignettes/data/grouping_tox_posterior.csv") |>
 
 ```{r}
 #| label: tbl-tox-prob
-#| tbl-cap: "Probability that the copper N(S)EC exceeds the zinc one."
-read.csv("vignettes/data/grouping_tox_prob_diff.csv") |> kable()
+#| tbl-cap: "Probability that the copper N(S)EC exceeds the zinc one, with the bounds that censoring leaves it between."
+read.csv("vignettes/data/grouping_tox_prob_diff.csv") |>
+  select(comparison, prob, prob_lower, prob_upper) |>
+  kable()
 ```
+
+`prob_diff` also counts the censored draws in each posterior of the pair, in
+`censored_first` and `censored_second`. A censored draw is one whose curve never
+falls below the reference within the prediction grid, so it has a bound and no
+estimate. Where enough pairs are of that kind the order of the pair is
+undetermined, `prob` is `NA`, and the two bounds say how far apart the answer
+could be.
 
 The two posteriors barely overlap, and they differ in width as well as in
 position: copper's runs from 0.031 to 0.091 mg/L, a factor of 3.0 from end to
@@ -942,22 +1065,33 @@ the returned object as `level_seeds`, so a grouped call repeats exactly.
 
 And it can use a `future` plan across either the levels or the models within a
 level, choosing whichever arrangement takes fewer rounds and reporting which it
-took; module 4 covers the plans.
+took; module 4 covers the plans. A plan of one strategy parallelises one of those
+two loops and runs the other in sequence, because `future` evaluates a nested
+future sequentially. To use both, pass a list of two strategies, as in
+`plan(list(tweak(multisession, workers = 2), tweak(multisession, workers =
+I(4))))`, whose first strategy takes the levels and second the equations.
 
-Each level's fit is a `bnec()` fit, so it has the `failed_models` element that
-`bnec()` records, naming the equations that did not fit there and the message
-each returned. A level that lost part of its set is therefore visible rather
-than silently averaged over fewer equations. Both levels here lost
-`ecxhormebc5`, which is the initial-value problem of `bayesnec` #344 on a logged
-predictor that reaches negative values, so each average is over 14 of the 15
-equations rather than all of them.
+Two records say which equations each level was averaged over, and they answer
+different questions. `bnec_record()` names the equations `bnec()`
+excluded before fitting, with the reason for each. `failed_models()` names the
+equations it attempted and that failed, with the message each returned. A level
+that lost part of its set is therefore visible rather than silently averaged over
+fewer equations.
 
-### An interaction on a single equation
+```{r}
+#| label: tox-record
+#| echo: false
+#| comment: ""
+cat(readLines("vignettes/data/grouping_tox_record.txt"), sep = "\n")
+```
 
-The alternative estimates the parameters of a *single* equation separately for
-each level, which is fewer parameters than a deviation on each and does not need
-five levels to work. `bayesnec` is used to choose the equation and to build the
-priors, and `brms` fits the interaction directly.
+`ecxhormebc5` is the equation to watch on these data. Its curve rises before it
+falls, and on a logged predictor that reaches negative values it can put the
+fitted mean below zero, which a `Gamma` likelihood cannot represent. `bnec()`
+excludes it before fitting for that reason, so it appears in the record of
+exclusions rather than among the failures.
+
+### The hardness levels fitted separately
 
 The case study is a subset of the data behind
 [doi:10.1039/D2EM00063F](https://doi.org/10.1039/D2EM00063F), describing zinc
@@ -990,8 +1124,10 @@ because these are the data as supplied: the response is already a percentage of
 each experiment's own control, so the sampling variability of that control has
 already been discarded before the analysis began. Where you have the underlying
 growth rates, model those instead and read the decline from the fitted control.
-The shift off the boundaries is needed because `brms` is called directly below
-and does not make the adjustment `bnec()` makes.
+The shift off the boundaries keeps the response strictly inside the support of
+the Beta likelihood. Twenty-five of the divided values are 0 and one is 1, and
+`bnec()` would otherwise substitute each of them for a value just inside the
+boundary and record the substitution in `bnec_record()`.
 
 ```{r}
 #| label: fig-fi-raw
@@ -1004,10 +1140,88 @@ ggplot(zinc, aes(x = x, y = y, colour = hardness)) +
 
 The effect of hardness on toxicity is clear.
 
-Which equation to use is not, so the whole `decline` set is fitted to the pooled
-data. `screen_models()`, from module 7, then drops every equation that fails
-`check_sampling()` and recomputes the weights over those that remain, and the
-best-supported equation is taken from the screened set.
+`bnec_group()` fits the whole `decline` set within each hardness, so each level
+takes whichever equation its own data support.
+
+```{r}
+#| label: zinc-group-fit
+#| eval: false
+zinc_group <- bnec_group(y ~ crf(x, model = "decline"), data = zinc,
+                         group_var = "hardness", seed = 70)
+```
+
+```{r}
+#| label: tbl-zinc-group-weights
+#| tbl-cap: "Model weights at each hardness. Equations below 0.01 at every level are omitted."
+read.csv("vignettes/data/grouping_zinc_group_weights.csv") |>
+  mutate(hardness = paste0("H", hardness)) |>
+  pivot_wider(names_from = hardness, values_from = wi) |>
+  filter(if_any(-model, ~ .x >= 0.01)) |>
+  kable()
+```
+
+The weights are what fitting one equation across the levels cannot report, and
+on these data they qualify it. The three levels do not settle on the same
+equation. Hardness 406 puts the whole of its weight on `ecxwb1`. Hardness 30
+splits 0.535 to `ecxwb1p3` and 0.434 to `ecxwb1`. Hardness 5 spreads its weight
+over eight equations of at least 0.01 each, the largest being `ecxll3` at 0.403,
+and gives `ecxwb1` 0.146.
+
+`ecxwb1` is the only equation with weight at every level, which is what allows
+the section below to fit one equation at all three. It is not a description the
+three levels agree on. One equation with its parameters free to differ holds the
+functional form fixed, so it has no way to report a disagreement of this kind.
+`bnec_group()` reports it in the per-level weights.
+
+```{r}
+#| label: tbl-zinc-group-estimates
+#| tbl-cap: "Toxicity estimates at each hardness, back-transformed to zinc concentration."
+read.csv("vignettes/data/grouping_zinc_group_estimates.csv") |> kable()
+```
+
+The N(S)EC runs 0.41, 0.50 and 4.31 across the three hardnesses and EC10 runs
+0.52, 0.97 and 8.73, so the first two levels are close together and the third is
+an order of magnitude above both.
+
+```{r}
+#| label: fig-zinc-group-curves
+#| fig-height: 4
+#| fig-cap: "Each hardness fitted separately. The axis is the same as the joint refit figure below, so the two routes can be read against each other."
+# The level names are numbers, so read.csv() returns them as integers and ggplot
+# maps them to a continuous colour scale. As a factor they take the same
+# discrete scale the other figures use, and `geom_polygon()` gets one closed
+# band per level rather than one polygon over all three.
+zinc_group_curves <- read.csv("vignettes/data/grouping_zinc_group_curves.csv") |>
+  mutate(fit = factor(fit, levels = levels(zinc$hardness)))
+
+ggplot(filter(zinc_group_curves, !is.na(x_e)),
+       aes(x = x_e, colour = fit, fill = fit, group = fit)) +
+  geom_polygon(aes(y = y_ci), colour = NA, alpha = 0.3) +
+  geom_line(data = filter(zinc_group_curves, !is.na(y_e)), aes(y = y_e)) +
+  geom_point(data = filter(zinc_group_curves, !is.na(x_r)),
+             aes(x = x_r, y = y_r), alpha = 0.6, size = 1.5) +
+  labs(x = "Log zinc concentration", y = "Response",
+       colour = "Hardness", fill = "Hardness") +
+  theme_classic()
+```
+
+The curves show the difference the weights describe. Hardness 30 and hardness
+406 fall as one shape displaced along the concentration axis, which is what one
+equation across the levels fits. Hardness 5 falls earlier and over a wider range
+of concentration, on a credible band several times the width of the other two,
+which is the shape `ecxll3` gives it.
+
+### One equation across the levels
+
+The second route estimates the parameters of a *single* equation separately for
+each level. That is fewer parameters than a model set at every level, it does not
+need five levels to work, and it puts the levels in one posterior, where they can
+be contrasted draw by draw. `bnec_joint()` refits a `bnec_group()` fit that way.
+
+Which equation to use is the question to settle first, and the whole `decline`
+set fitted to the pooled data answers it. `screen_models()`, from module 7, drops
+every equation that fails `check_sampling()` and recomputes the weights over
+those that remain.
 
 ```{r}
 #| label: fi-fit-all
@@ -1030,240 +1244,113 @@ the weight alongside the number of candidates, which is what says whether the
 selection means anything. On these data it returns `ecxwb1` with a weight of
 0.902 out of the six candidates that passed the screen, so one equation holds
 almost all the weight and the route below is a route for that equation rather
-than for the set.
-
-The `brms` formula and the priors are then read off that fit:
-
-```{r}
-#| label: fi-extract
-#| eval: false
-best_brms <- pull_brmsfit(best)
-best_brms$formula
-priors <- brms::prior_summary(best_brms)
-```
+than for the set. `crossed_group_weights(zinc_group)` answers the same question
+from the grouped fit instead: its `diagonal` element gives the crossed weight of
+each equation that was fitted at all three levels, rescaled to sum to one.
 
 ```{r}
-#| label: fi-brms
+#| label: fi-joint
 #| eval: false
-# The right-hand side of each parameter line is what changes: `~ 1` fits one
-# value for every level, and `~ hardness` fits one per level.
-bf_plain <- brms::bf(
-  y ~ bot + (top - bot) * exp(-exp(exp(beta) * (x - ec50))),
-  bot + ec50 + top + beta ~ 1, nl = TRUE)
-
-bf_inter <- brms::bf(
-  y ~ bot + (top - bot) * exp(-exp(exp(beta) * (x - ec50))),
-  bot + ec50 + top + beta ~ hardness, nl = TRUE)
+zinc_joint <- bnec_joint(zinc_group, formula = bnf(y ~ crf(x, "ecxwb1")),
+                         disp_by_level = FALSE, seed = 70)
 ```
 
-The priors need one change before the interaction can be fitted, and it is the
-step most easily missed. `bayesnec` writes each parameter's prior with no `coef`,
-so it applies to every population-level coefficient belonging to that parameter.
-Under `~ 1` that is the intercept alone, and the prior is exactly what was
-intended. Under `~ hardness` it is the intercept plus one coefficient per
-non-reference level, and each of those would take a prior written to describe
-the parameter's own value rather than a difference between levels. For `ecxwb1`
-that puts `beta(5, 2)` on the `top` differences, and a beta density is zero
-outside (0, 1), so no level could have a `top` below the reference level's.
+Four things happen in that one call, and until `bayesnec` 3.0.0 each was a step
+to take by hand in `brms`.
 
-Set the intercept and the level differences separately. The intercept keeps
-whatever `bayesnec` chose; the differences are centred on zero, meaning no
-difference between levels, and scaled to what the parameter measures:
+Every curve parameter takes a value for each hardness, estimated in one
+posterior. That is the interaction, and it replaces a `brms` non-linear formula
+with `~ hardness` written on each parameter line.
 
-```{r}
-#| label: fi-priors
-#| eval: false
-inter_priors <- c(
-  # the intercept, as bayesnec set it
-  prior(beta(5, 2), nlpar = "top",  coef = "Intercept"),
-  prior(beta(2, 5), nlpar = "bot",  coef = "Intercept"),
-  prior(normal(2.387, 24.803), nlpar = "ec50", coef = "Intercept"),
-  prior(normal(0, 5), nlpar = "beta", coef = "Intercept"),
-  # the differences between hardness levels
-  prior(normal(0, 0.25), nlpar = "top"),   # a proportion
-  prior(normal(0, 0.1),  nlpar = "bot"),   # a proportion, near zero
-  prior(normal(0, 2),    nlpar = "ec50"),  # the log predictor scale
-  prior(normal(0, 2),    nlpar = "beta"))  # a log slope
-```
+Each parameter keeps the prior of the level it was fitted with in the grouped
+fit, and a parameter new in the joint model takes the default built on the pooled
+data. A `bayesnec` prior set cannot be read onto an interaction formula
+unchanged, and this is the step most easily missed. Each prior is written with no
+`coef`, so it applies to every population-level coefficient belonging to that
+parameter. Under `~ 1` that is the intercept alone, and the prior is exactly what
+was intended. Under `~ hardness` it is the intercept plus one coefficient per
+non-reference level, and each of those would take a prior written to describe the
+parameter's own value rather than a difference between levels. For `ecxwb1` that
+puts `beta(5, 2)` on the `top` differences, and a beta density is zero outside
+(0, 1), so no level could have a `top` below the reference level's.
 
-```{r}
-#| label: fi-brms-fit
-#| eval: false
-fit_plain <- brms::brm(bf_plain, data = zinc, family = Beta(link = "identity"),
-                       prior = priors, iter = 5000, seed = 700,
-                       save_pars = brms::save_pars(all = TRUE))
-```
+Each chain starts from a different posterior draw of the grouped fit. Leave
+starting values of that kind out and three of the four chains fail before they
+start: the Beta family with an identity link requires the fitted mean to lie
+inside (0, 1) at every observation, and a randomly chosen starting point does
+not. The `init_source` element of the returned object records the draw each chain
+started from.
 
-`fit_plain` keeps the priors as read, because under `~ 1` they are already
-right. Only the interaction needs the replacement, and it needs one more thing:
-somewhere to start. Each parameter starts at its pooled estimate and each level
-difference starts at zero.
-
-```{r}
-#| label: fi-init
-#| eval: false
-fx <- brms::fixef(fit_plain)
-init_fun <- function() {
-  list(b_bot  = as.array(c(fx["bot_Intercept",  "Estimate"], 0, 0)),
-       b_ec50 = as.array(c(fx["ec50_Intercept", "Estimate"], 0, 0)),
-       b_top  = as.array(c(fx["top_Intercept",  "Estimate"], 0, 0)),
-       b_beta = as.array(c(fx["beta_Intercept", "Estimate"], 0, 0)))
-}
-```
-
-Leave that out and three of the four chains fail before they start. The Beta
-family with an identity link requires the fitted mean to lie inside (0, 1) at
-every observation, and a randomly chosen starting point does not. `bnec()`
-supplies starting values of its own, which is why the model set fitted earlier
-gave no trouble; a formula handed straight to `brm()` does not inherit them.
-`brms` returns whichever chains survived, so check how many there are rather
-than reading the summary and assuming four.
-
-```{r}
-#| label: fi-brms-inter
-#| eval: false
-fit_inter <- brms::brm(bf_inter, data = zinc, family = Beta(link = "identity"),
-                       prior = inter_priors, iter = 5000, seed = 700,
-                       init = init_fun, control = list(adapt_delta = 0.99),
-                       save_pars = brms::save_pars(all = TRUE))
-
-posterior::nchains(brms::as_draws_array(fit_inter))
-```
+`disp_by_level = FALSE` fits one dispersion parameter for all three levels. Under
+the default, `TRUE`, each level takes its own and the levels then share no
+parameter at all. One dispersion is a statement that the measurement error is a
+property of the assay rather than of the level, and it is what makes the levels
+of this refit dependent, which *Comparing levels* below reads.
 
 ```{r}
 #| label: fi-sampling
 #| echo: false
 #| comment: ""
-cat(readLines("vignettes/data/grouping_zinc_inter_sampling.txt"), sep = "\n")
+cat(readLines("vignettes/data/grouping_zinc_joint_sampling.txt"), sep = "\n")
 ```
 
-All four chains finish and the largest rhat is 1.0017, but the fit reports 323
-divergent transitions in 10000 draws, well above the threshold of ten that
-`check_sampling()` applies in module 7. Raising `adapt_delta` further does not
-remove them, and the estimates are the same with and without the ones that
-remain. `bot` is estimated at 0.025, close to the boundary the identity link
-imposes, and that is where the divergences arise. Fitting the levels separately,
-below, does not meet the problem at all.
-
-Whether the interaction is supported at all is the first thing to read, and
+Whether one curve per level is supported at all is the next thing to read, and
 leave-one-out weights answer it on the same footing module 4 used:
 
 ```{r}
 #| label: tbl-fi-interaction
-#| tbl-cap: "The interaction model against the same equation fitted without it."
+#| tbl-cap: "One curve per level against the same equation fitted with one curve for every level."
 read.csv("vignettes/data/grouping_zinc_model_weights.csv") |> kable()
 ```
 
-Weight on the interaction says the levels differ by more than one shared curve
-describes; weight on the simpler fit says one curve is enough. Here the
-interaction takes 0.982 against 0.018, so hardness changes the response by more
-than a single curve accounts for.
+Weight on one curve per level says the levels differ by more than a single shared
+curve describes; weight on the simpler fit says one curve is enough.
+
+```{r}
+#| label: tbl-fi-joint-estimates
+#| tbl-cap: "Toxicity estimates from the joint refit, one row per hardness, back-transformed to zinc concentration."
+read.csv("vignettes/data/grouping_zinc_joint_estimates.csv") |> kable()
+```
+
+Every estimator returns one result per level for a joint refit, so `nsec()`,
+`ecx()` and `autoplot()` need no loop over the levels. Each level is estimated
+over its own range of the predictor, as it is in the grouped fit.
 
 ```{r}
 #| label: fig-fi-curves
 #| fig-height: 4.5
-#| fig-cap: "The interaction model, one curve per hardness level, with the observations."
-# read.csv() returns hardness as an integer, because the levels are numbers.
-# The observations carry it as a factor, and ggplot cannot put a continuous and
-# a discrete scale on one aesthetic, so it is made a factor here to match.
-preds <- read.csv("vignettes/data/grouping_zinc_preds.csv") |>
-  mutate(hardness = factor(hardness, levels = levels(zinc$hardness)))
+#| fig-cap: "The joint refit, one curve per hardness, with the observations."
+# The panel names are the hardness values, so read.csv() returns them as
+# integers and ggplot maps them to a continuous colour scale. Sorted as a factor
+# they take the discrete scale the figure above uses.
+joint_curves <- read.csv("vignettes/data/grouping_zinc_joint_preds.csv") |>
+  mutate(panel = factor(panel, levels = sort(unique(panel))))
 
-ggplot(preds) +
-  geom_ribbon(aes(x = x, ymin = Q2.5, ymax = Q97.5, fill = hardness),
-              alpha = 0.3) +
-  geom_line(aes(x = x, y = Estimate, colour = hardness)) +
-  geom_jitter(data = zinc, aes(x = x, y = y, fill = hardness),
-              pch = 21, size = 2, alpha = 0.6) +
-  labs(x = "Log zinc concentration", y = "Response",
-       colour = "Hardness", fill = "Hardness") +
-  theme_classic()
-```
-
-The three curves have the same shape and sit at different concentrations, which
-is what this route assumes and the reason both routes are shown. Fitting an
-interaction holds the functional form the same at every level and lets only the
-parameter values differ, so a level whose response has a different shape cannot
-be accommodated. Whether that assumption holds here is a question the
-interaction model cannot answer about itself, and the subsection below puts it
-to a fit that can.
-
-The alternative, generalised additive models with a factor interaction term, is
-outside this course.
-
-### The hardness levels fitted separately
-
-The same data go through `bnec_group()`, so the two routes can be read against
-each other on one experiment.
-
-```{r}
-#| label: zinc-group-fit
-#| eval: false
-zinc_group <- bnec_group(y ~ crf(x, model = "decline"), data = zinc,
-                         group_var = "hardness", seed = 70)
-```
-
-```{r}
-#| label: tbl-zinc-group-weights
-#| tbl-cap: "Model weights at each hardness. Equations below 0.01 at every level are omitted."
-read.csv("vignettes/data/grouping_zinc_group_weights.csv") |>
-  mutate(hardness = paste0("H", hardness)) |>
-  pivot_wider(names_from = hardness, values_from = wi) |>
-  filter(if_any(-model, ~ .x >= 0.01)) |>
-  kable()
-```
-
-The weights are what the interaction model cannot report, and on these data they
-qualify it. The three levels do not settle on the same equation. Hardness 406
-puts the whole of its weight on `ecxwb1`. Hardness 30 splits 0.535 to `ecxwb1p3`
-and 0.434 to `ecxwb1`. Hardness 5 spreads its weight over eight equations of at
-least 0.01 each, the largest being `ecxll3` at 0.403, and gives `ecxwb1` 0.146.
-
-`ecxwb1` is the only equation with weight at every level, and it is the equation
-the pooled fit selected and the interaction was fitted on, so the interaction is
-a defensible description rather than an arbitrary one. It is not a description
-the three levels agree on. An interaction holds one equation and lets its
-parameters differ, so it has no way to report a disagreement of this kind.
-`bnec_group()` reports it in the per-level weights.
-
-```{r}
-#| label: tbl-zinc-group-estimates
-#| tbl-cap: "Toxicity estimates at each hardness, back-transformed to zinc concentration."
-read.csv("vignettes/data/grouping_zinc_group_estimates.csv") |> kable()
-```
-
-The estimates follow the ordering the interaction model gave. The N(S)EC runs
-0.41, 0.50 and 4.31 across the three hardnesses and EC10 runs 0.52, 0.97 and
-8.73, so the first two levels are close together and the third is an order of
-magnitude above both.
-
-```{r}
-#| label: fig-zinc-group-curves
-#| fig-height: 4
-#| fig-cap: "Each hardness fitted separately. The axis is the same as the interaction figure above, so the two routes can be read against each other."
-# The level names are numbers, so read.csv() returns them as integers and ggplot
-# maps them to a continuous colour scale. As a factor they take the same
-# discrete scale the interaction figure uses, and `geom_polygon()` gets one
-# closed band per level rather than one polygon over all three.
-zinc_group_curves <- read.csv("vignettes/data/grouping_zinc_group_curves.csv") |>
-  mutate(fit = factor(fit, levels = levels(zinc$hardness)))
-
-ggplot(filter(zinc_group_curves, !is.na(x_e)),
-       aes(x = x_e, colour = fit, fill = fit, group = fit)) +
+ggplot(filter(joint_curves, !is.na(x_e)),
+       aes(x = x_e, colour = panel, fill = panel, group = panel)) +
   geom_polygon(aes(y = y_ci), colour = NA, alpha = 0.3) +
-  geom_line(data = filter(zinc_group_curves, !is.na(y_e)), aes(y = y_e)) +
-  geom_point(data = filter(zinc_group_curves, !is.na(x_r)),
+  geom_line(data = filter(joint_curves, !is.na(y_e)), aes(y = y_e)) +
+  geom_point(data = filter(joint_curves, !is.na(x_r)),
              aes(x = x_r, y = y_r), alpha = 0.6, size = 1.5) +
   labs(x = "Log zinc concentration", y = "Response",
        colour = "Hardness", fill = "Hardness") +
   theme_classic()
 ```
 
-The curves show the difference the weights describe. Hardness 30 and hardness
-406 fall as one shape displaced along the concentration axis, which is what an
-interaction fits. Hardness 5 falls earlier and over a wider range of
-concentration, on a credible band several times the width of the other two,
-which is the shape `ecxll3` gives it and the interaction model cannot.
+Holding the functional form the same at every level and letting only the
+parameter values differ is what this route assumes, and it is the reason both
+routes are shown: a level whose response has a different shape cannot be
+accommodated. The per-level weights above are what answers that question, and
+the joint refit cannot answer it about itself.
+
+A formula `bnec_joint()` does not cover is still fitted in `brms` directly, with
+the equation and the priors read off a `bayesnec` fit through `pull_brmsfit()`
+and `brms::prior_summary()`. The prior trap above applies to any such formula,
+and `bnec()`'s starting values do not travel with its priors, so both have to be
+supplied by hand.
+
+The alternative, generalised additive models with a factor interaction term, is
+outside this course.
 
 ## Comparing levels
 
@@ -1272,10 +1359,13 @@ Three levels give three pairs, and `compare_posterior()` also compares the
 fitted curves themselves, which answers a question the threshold comparison does
 not: whether the levels differ, and over which part of the concentration range.
 
-The levels of a `bnec_group()` fit share no parameters, so their posteriors are
-independent and the pairwise probabilities are read directly. A contrast between
-parts of a single fit is a different quantity and needs draw-wise differencing,
-so it must not be routed through this function.
+How the draws are paired follows from where they came from. The levels of a
+`bnec_group()` fit share no data and no parameters, so their posteriors are
+independent, and `compare_posterior()` pairs their draws at random. The levels
+of a joint refit are estimated in one posterior, so it subtracts draw *i* of one
+level from draw *i* of the other, which keeps whatever dependence a shared term
+creates between them. The same function covers both, and the two answers for
+these three levels are put side by side below.
 
 ```{r}
 #| label: compare-shown
@@ -1311,7 +1401,11 @@ or a factor of 9 to 11 in concentration.
 ```{r}
 #| label: tbl-compare-prob
 #| tbl-cap: "Probability that the no-effect estimate at the hardness named in the row exceeds that at the hardness named in the column."
+# prob_diff has six columns: the probability, the bounds that censoring leaves
+# it between, and the number of censored draws in each posterior of the pair.
+# Only the probability is pivoted, so that the table has one row per hardness.
 read.csv("vignettes/data/grouping_zinc_prob_diff.csv") |>
+  select(comparison, prob) |>
   separate(col = comparison, into = c("hardness", "against"), sep = "-") |>
   pivot_wider(names_from = against, values_from = prob) |>
   kable()
@@ -1321,6 +1415,33 @@ The probabilities say the same. Hardness 5 against 30 is 0.332, which is not far
 from the 0.5 that would mean no separation at all; both against 406 are 0.012
 and 0.013. Hardness protects against zinc toxicity, and on these three levels
 the effect is visible between 30 and 406 and not between 5 and 30.
+
+A `prob` of `NA` means that censoring has left the order of some pairs
+undetermined: a draw whose curve never crosses the reference has no estimate,
+only a bound, and where enough pairs are of that kind the probability is not
+one number. `prob_lower` and `prob_upper` then give the lowest and the highest
+value consistent with the censoring, and the two together say how much the
+answer could depend on the draws that have no estimate.
+
+The joint refit of the same three levels answers the same question from one
+posterior.
+
+```{r}
+#| label: tbl-joint-prob
+#| tbl-cap: "Probability that the no-effect estimate at the first hardness of each pair exceeds that at the second, from the joint refit, in which the difference is taken at each posterior draw."
+read.csv("vignettes/data/grouping_zinc_joint_prob_diff.csv") |>
+  select(comparison, prob) |>
+  kable()
+```
+
+Read the two tables against each other rather than either alone. They are
+estimates of different quantities: the grouped fit pairs independent posteriors
+at random, and the joint refit differences dependent ones at the same draw.
+Where the levels are positively correlated, through the dispersion parameter
+they share here, the difference posterior of the joint refit is the narrower of
+the two, and a pair that the grouped fit cannot separate may separate in it. The
+equations also differ, since the joint refit fits `ecxwb1` at all three levels
+where the grouped fit model-averages each level over its own set.
 
 ```{r}
 #| label: fig-compare-fitted
@@ -1355,21 +1476,22 @@ whether a threshold or the response at a given exposure is being reported.
 
 None of the fitting above runs when this page is built. The two `bnec_group()`
 calls are dozens of fits between them, the copper plate comparison is four fits
-of about half an hour each, and the interaction models add to that.
+of about half an hour each, and the joint refit adds to that.
 
 They are produced by `scripts/generate_grouping_fits.R`, which writes the compact
 results this module reads into `vignettes/data/`. The code shown is the code that
 was run. The summaries of `lum31` itself are computed on this page, from the data
 set as it ships.
 
-One fit is not made by that script. The copper-against-zinc `bnec_group()` call
-is the call the [grouping and factor covariates vignette][e8] in `bayesnec`
-makes, and that vignette's fits are run as cluster array tasks by the
-[`open-AIMS/grouping-structures`][gs] compendium and kept in a store keyed on the
-call and a digest of the data. The script reads
-the stored fit where `LUM31_TOX_FIT` names it, and samples the call itself
-otherwise. Either way the call is the one shown, sampler settings included,
-because a stored fit answers a call only where both the call and the data match.
+One fit is not made on a workstation. The copper-against-zinc `bnec_group()`
+call is the call the [grouping and factor covariates vignette][e8] in `bayesnec`
+makes, and the fits behind that vignette are run as cluster array tasks by the
+[`open-AIMS/grouping-structures`][gs] compendium. The script reads the saved fit
+where `LUM31_TOX_FIT` names it, and samples the call itself otherwise. Either
+way the call is the one shown, sampler settings included, because a saved fit
+answers a call only where both the call and the data match. The version record
+below names the `bayesnec` commit that fit was made under, which need not be the
+commit the rest of the script ran under.
 
 Every other `bnec()` fit samples at its defaults: 4 chains at 10000 iterations
 with 8000 warmup, under `seed = 70`. `bnec()` raises `adapt_delta` from Stan's
@@ -1378,10 +1500,9 @@ mean outside its support, and it does not do so for any fit here: `ecxll4` holds
 its mean between `bot` and `top`, and both are given their deviations on a scale
 the mean cannot leave, so every plate fit runs at 0.8.
 
-`lum31` reached the `dev` branch of `bayesnec` with pull request #228 and is not
-in the release on CRAN, so this module needs the development version that
-module 1 describes. The links above to the grouping and factor covariates
-vignette point to the development site for the same reason.
+`lum31` ships with `bayesnec` 3.0.0, so this module needs the version module 1
+describes. The links above to the grouping and factor covariates vignette point
+to the development site, where the 3.0.0 articles are published.
 
 ```{r}
 #| label: provenance

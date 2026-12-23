@@ -89,3 +89,9 @@ dist/
 
 # rendered decks, built from slides/*.qmd
 slides/*.html
+
+# cluster account and host, local to this machine
+hpc/local.conf
+
+# safety-net backups before editing an untracked file (parent CLAUDE.md section 7)
+superceded/

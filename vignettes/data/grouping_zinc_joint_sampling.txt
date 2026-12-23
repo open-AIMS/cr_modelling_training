@@ -1,0 +1,4 @@
+chains: 4
+post-warmup draws: 8000
+divergences: 0
+max rhat: 1.0017

@@ -1,6 +1,6 @@
 ---
 title: "Software setup"
-subtitle: "Concentration-response modelling with `bayesnec` --- SETAC Australasia 2026"
+subtitle: "Concentration-response modelling with `bayesnec`"
 date: today
 execute:
   eval: false
@@ -122,8 +122,15 @@ Then the rest:
 
 ```r
 install.packages(c("brms", "posterior", "bayesplot",
-                   "ggplot2", "dplyr", "tidyr", "drc"))
+                   "ggplot2", "dplyr", "tidyr", "drc",
+                   "extraDistr", "future", "future.apply"))
 ```
+
+The last three are suggested packages of `brms` and `bayesnec` rather than
+requirements, so neither install brings them, and the failure appears only in
+the module that needs them. `extraDistr` is needed to compute LOO for a
+beta-binomial fit (module 5), and `future` and `future.apply` to fit a model
+set in parallel (module 4).
 
 ::: {.callout-note}
 ## rstan as a dependency
@@ -133,9 +140,9 @@ installed, but the workshop does not use it as the sampler, so it does not
 matter if you never call it directly. It needs no further action.
 :::
 
-`bayesnec` is installed from the development branch, which contains changes not
-yet released to CRAN and is what the course material is built against. This
-needs the `remotes` package first, so install it if you have not already:
+The course is built against `bayesnec` 3.0.0, which is not yet on CRAN, so it
+is installed from GitHub instead. That needs the `remotes` package first, so
+install it if you have not already:
 
 ```r
 install.packages("remotes")
@@ -144,7 +151,7 @@ install.packages("remotes")
 Then install `bayesnec` itself:
 
 ```r
-remotes::install_github("open-AIMS/bayesnec", ref = "dev")
+remotes::install_github("open-AIMS/bayesnec", ref = "948bba70")
 ```
 
 If you paste this last command in *before* installing `remotes`, R replies
@@ -152,14 +159,16 @@ that it could not find the function `install_github` (or that there is no
 package called `remotes`). That is not a sign anything is broken — install
 `remotes` with the command above and then re-run this one.
 
-::: {.callout-note}
-## Estimates may differ slightly from the course pages
+`948bba70` is the commit the course pages and the saved fits were built from.
+It is pinned, rather than named as a branch, so that everyone installs the same
+code and a fit made on your machine reproduces the numbers printed on the
+pages. Once 3.0.0 is published on CRAN, `install.packages("bayesnec")` replaces
+the two commands above and the pin is withdrawn.
 
-`dev` changes as the package is developed, so a fit made now will not always
-reproduce the numbers printed on the course pages to the last decimal place.
-Estimates should agree to well within the width of their credible intervals. A
-difference larger than that is worth raising rather than accepting.
-:::
+`bayesnec`'s own [installation and setup
+article](https://open-aims.github.io/bayesnec/dev/articles/example5.html)
+covers the same ground and is maintained with the package, so follow it instead
+of this document for an installation done well after the course.
 
 ## CmdStan
 
@@ -200,15 +209,24 @@ Windows username does. Installing to `C:/cmdstan` avoids all three, and makes no
 difference if none of them applies to you.
 
 Because that is not the default location, tell R where to find it in every
-future session. Run `usethis::edit_r_profile()`, or open `.Rprofile` in your home
-directory, and add the line below, replacing the version number with the one you
-installed:
+future session. `cmdstanr` takes the path from the environment variable
+`CMDSTAN`, which is set in `.Renviron`. Run `usethis::edit_r_environ()`, or
+open `.Renviron` in your home directory, and add this line:
 
-```r
-options(cmdstanr_cmdstan_path = "C:/cmdstan/cmdstan-2.39.0")
+```
+CMDSTAN=C:/cmdstan
 ```
 
-Without this, every new session reports that CmdStan is not installed.
+Save the file and restart R, since `.Renviron` is read once at startup.
+Without it, CmdStan is reported as absent at the start of every new session and
+stage 3 of the verification check fails.
+
+The variable can name either `C:/cmdstan` or the versioned directory inside it
+(e.g. `C:/cmdstan/cmdstan-2.40.0`); naming the parent keeps the line correct
+after a CmdStan upgrade. An `options(cmdstanr_cmdstan_path = ...)` line in
+`.Rprofile` does not work, because `cmdstanr` reads no R option for the path.
+Earlier versions of these instructions gave that line, so remove it if you have
+it.
 
 ### Recurring problems on Windows
 
@@ -312,7 +330,8 @@ Then install the R packages as in the Windows section, and run
 not a problem here either.
 
 This route was verified on 2026-09-11 under Debian with R 4.6.1 and CmdStan
-2.39.0.
+2.39.0, and again on 2026-12-21 with `cmdstanr` 1.0.0 and CmdStan 2.40.0, where
+`check_setup.R` passed every stage.
 
 
 ---
@@ -434,7 +453,7 @@ does not.
 
 `check_setup.R` is supplied alongside this document, in the `vignettes/` folder
 of the materials you retrieved in the previous section. It installs nothing. It
-reports what you have, compiles and fits two small models, and finishes with
+reports what you have, compiles and fits three small models, and finishes with
 either READY or NOT READY.
 
 The most reliable way to run it is to open `check_setup.R` itself in Positron
@@ -485,7 +504,8 @@ READY. Every check passed.
 
 A warning rather than a failure means you can follow the workshop but something
 is not as expected: a home directory the CmdStan build cannot use, a
-`cmdstanr` too old for the Rtools these instructions specify, or no saved fits
-in `vignettes/fits/`. Read the warning
+`cmdstanr` too old for the Rtools these instructions specify, no saved fits
+in `vignettes/fits/`, or saved fits made under a different `bayesnec` from the
+one you have installed. Read the warning
 and act on it if you can.
 

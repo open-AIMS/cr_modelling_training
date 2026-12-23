@@ -48,7 +48,13 @@ for (f in sort(list.files(fit_dir, pattern = "\\.RData$"))) {
     # and both are sampled. Counting only one of them halves the estimate the
     # live-script generator judges the call against.
     seconds_of <- function(z) {
-      if (inherits(z, "bayesmanecfit")) {
+      if (inherits(z, "bayesnecgroupfit")) {
+        # bnec_group() samples one fit per level, in turn, and each of those may
+        # itself be a model set. Without this branch a saved group fit
+        # contributes no row, and generate_live_scripts.R then comments its call
+        # out for want of a time.
+        as.numeric(unlist(lapply(z$fits, seconds_of)))
+      } else if (inherits(z, "bayesmanecfit")) {
         vapply(z$mod_fits, model_seconds, numeric(1))
       } else if (inherits(z, "bayesnecfit")) {
         model_seconds(z)

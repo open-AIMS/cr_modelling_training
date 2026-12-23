@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Pre-workshop setup check
-# Concentration-response modelling course, SETAC Australasia 2026
+# Concentration-response modelling course
 #
 # Run this in a fresh R session AFTER following the setup instructions.
 # It installs nothing. It reports what you have and whether it works.
@@ -9,10 +9,11 @@
 # diagnose installations on the day.
 # ---------------------------------------------------------------------------
 
-# bayesnec is installed from its development branch, so there is no fixed
-# version to check against: dev moves, and pinning a number here would report a
-# mismatch for everyone the day after it was written. The version is recorded
-# instead, so that a result can be attributed to a state of the package.
+# The course is built against bayesnec 3.0.0, installed from the pinned commit
+# the setup instructions give. Stage 2 fails anything older, because every
+# taught module from 2 to 8 calls at least one function that the CRAN release
+# 2.1.3.1 does not export.
+COURSE_BAYESNEC <- "3.0.0"
 
 # Stages run in increasing order of expense, so a failure is localised to the
 # cheapest stage that shows it. Compilation is stage 4 and sampling stage 5;
@@ -66,13 +67,19 @@ rule("Stage 2: packages")
 # rstan must be installed because brms imports it, but it does not have to be
 # the sampling backend. The course uses cmdstanr, which is the more reliable
 # route on Windows.
-needed <- c("bayesnec", "brms", "cmdstanr", "rstan", "posterior", "ggplot2", "dplyr")
+#
+# extraDistr, future and future.apply are suggested by brms and bayesnec rather
+# than required, so neither install brings them. Module 5 needs extraDistr to
+# compute LOO for a beta_binomial fit and module 4 needs the other two to fit a
+# set in parallel.
+needed <- c("bayesnec", "brms", "cmdstanr", "rstan", "posterior", "ggplot2",
+            "dplyr", "extraDistr", "future", "future.apply")
 versions <- vapply(needed, function(p) {
   tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_)
 }, character(1))
 
 for (p in needed) {
-  cat(sprintf("  %-10s %s\n", p, if (is.na(versions[[p]])) "NOT INSTALLED" else versions[[p]]))
+  cat(sprintf("  %-12s %s\n", p, if (is.na(versions[[p]])) "NOT INSTALLED" else versions[[p]]))
 }
 
 missing <- needed[is.na(versions)]
@@ -81,10 +88,14 @@ record("packages", length(missing) == 0,
        else "all present")
 
 bn <- versions[["bayesnec"]]
-record("bayesnec_version", !is.na(bn),
+bayesnec_ok <- !is.na(bn) && package_version(bn) >= COURSE_BAYESNEC
+record("bayesnec_version", bayesnec_ok,
        if (is.na(bn))
-         "not installed; see the setup instructions for the dev install"
-       else paste0(bn, " (from the dev branch)"))
+         "not installed; see the setup instructions for the install_github line"
+       else if (bayesnec_ok) bn
+       else paste0(bn, " is older than ", COURSE_BAYESNEC,
+                   ", which the course needs; re-run the install_github line",
+                   " in the setup instructions"))
 
 # --- Stage 3: C++ toolchain and CmdStan ---------------------------------------
 rule("Stage 3: toolchain and CmdStan")
@@ -221,8 +232,39 @@ if (!is.na(versions[["brms"]]) && isTRUE(get0("sample", envir = results,
   record("brms", FALSE, "skipped, earlier stage failed")
 }
 
-# --- Stage 7: the fitted models (optional) ------------------------------------
-rule("Stage 7: fitted models")
+# --- Stage 7: bayesnec fits a model -------------------------------------------
+rule("Stage 7: bayesnec (this takes a minute or two)")
+
+# The bayesnec installation article calls this the decisive check, because it
+# exercises the whole path: bnec() builds a brms formula, brm() writes a Stan
+# program, CmdStan compiles it and the compiled program samples. Two chains are
+# enough to show that the path works; an analysis uses four.
+if (isTRUE(get0("brms", envir = results, ifnotfound = list(ok = FALSE))$ok) &&
+    isTRUE(get0("bayesnec_version", envir = results,
+                ifnotfound = list(ok = FALSE))$ok)) {
+  suppressMessages(library(bayesnec))
+  data(nec_data)
+  # bnec() computes LOO, which warns about Pareto k and p_waic on these data.
+  # R holds warnings until the script ends, which would print them after the
+  # READY line; warn = 1 keeps them in the stage that raised them.
+  old_warn <- options(warn = 1)
+  set.seed(333)
+  nfit <- tryCatch(
+    bnec(y ~ crf(x, model = "nec4param"), data = nec_data,
+         family = Beta(link = "identity"), chains = 2, seed = 333,
+         refresh = 0, silent = 2),
+    error = function(e) conditionMessage(e))
+  options(old_warn)
+  ok <- inherits(nfit, "bayesnecfit")
+  record("bayesnec", ok,
+         if (ok) sprintf("nec4param fitted, NEC %.2f", nec(nfit)[["Q50"]])
+         else as.character(nfit))
+} else {
+  record("bayesnec", FALSE, "skipped, earlier stage failed")
+}
+
+# --- Stage 8: the fitted models (optional) ------------------------------------
+rule("Stage 8: fitted models")
 
 # Optional by design, so it is recorded as a warning rather than a failure. A
 # participant without these fits the models instead and the material behaves
@@ -232,13 +274,40 @@ n_fits <- if (dir.exists(fits_dir)) {
   length(list.files(fits_dir, pattern = "\\.RData$"))
 } else 0L
 
-if (n_fits > 0) {
-  record("fits", TRUE, paste(n_fits, "saved fits found; modules load rather than sample"))
-} else {
+if (n_fits == 0) {
   record("fits", NA, paste0(
     "no saved fits found. This is optional. To avoid waiting for the sampler ",
     "during the workshop, run source(\"vignettes/fetch_fits.R\") from the ",
     "cr_modelling_training folder."))
+} else {
+  found <- paste(n_fits, "saved fits found; modules load rather than sample")
+  # fetch_fits.R replaces the objects and not the package, so a participant can
+  # hold an archive fitted under one bayesnec with another installed. Each
+  # object records the installation that fitted it from 3.0.0 on, so m2_bnec_fit
+  # (0.8 MB) answers this without refitting anything.
+  m2 <- file.path(fits_dir, "m2_bnec_fit.RData")
+  fitted_under <- if (file.exists(m2) && !is.na(bn)) {
+    tryCatch({
+      e <- new.env()
+      nm <- load(m2, envir = e)
+      unique(as.character(bayesnec::bnec_version(get(nm[1], envir = e))$bayesnec))
+    }, error = function(err) NULL)
+  } else NA
+
+  if (identical(fitted_under, NA) || identical(fitted_under, bn)) {
+    record("fits", TRUE, found)
+  } else {
+    record("fits", NA, paste0(
+      found, ", but m2_bnec_fit.RData ",
+      if (is.null(fitted_under)) "could not be read, so the archive may have arrived incomplete"
+      else if (all(is.na(fitted_under)))
+        paste0("was fitted under a bayesnec that recorded no version, so ",
+               "earlier than 3.0.0, and ", bn, " is installed")
+      else paste0("was fitted under bayesnec ",
+                  paste(fitted_under, collapse = ", "), " and ", bn,
+                  " is installed"),
+      ". Run source(\"vignettes/fetch_fits.R\") again for the current archive."))
+  }
 }
 
 # --- Summary ------------------------------------------------------------------

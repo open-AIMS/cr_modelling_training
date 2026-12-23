@@ -69,10 +69,14 @@ read from a file.
 ![](images/s_hystrix.jpg)
 :::
 
-The response is the maximum effective quantum yield, $\Delta F / Fm'$, of
-symbiotic dinoflagellates in the tissue of the coral *Seriatopora hystrix*,
-calculated from chlorophyll fluorescence measured with a DIVING-PAM fluorometer
-[@jones2003meps; @jones2003effects]. Corals were exposed for 10 hours to eight
+The response is the effective quantum yield of photosystem II,
+$\Delta F / Fm'$, of symbiotic dinoflagellates in the tissue of the coral
+*Seriatopora hystrix*, calculated from chlorophyll fluorescence measured with a
+DIVING-PAM fluorometer [@jones2003meps; @jones2003effects]. The column is named
+`fvfm` because @jones2003meps call this quantity the maximum effective quantum
+yield; the maximum quantum yield of dark-adapted fragments ($F_v/F_m$), which
+the same tests recorded at 24 hours, is a different endpoint and is not included
+in `herbicide`. Corals were exposed for 10 hours to eight
 herbicides at concentrations from 0.3 to 1000 $\mu g L^{-1}$. Ioxynil is excluded
 here because it produced no adequate response at the highest concentration,
 leaving seven. The control was recorded as 0 in the source data and is entered
@@ -108,7 +112,7 @@ ggplot(ametryn, aes(x = concentration, y = fvfm)) +
   geom_point(size = 2, alpha = 0.6) +
   scale_x_continuous(transform = "log", breaks = conc_breaks) +
   labs(x = expression(paste("Concentration (", mu, "g ", L^-1, ")")),
-       y = "Maximum effective quantum yield") +
+       y = "Effective quantum yield") +
   theme_classic()
 ```
 
@@ -156,33 +160,46 @@ Ametryn does reach the lower boundary. `r sum(ametryn$fvfm == 0)` of its
 tapply(ametryn$fvfm, ametryn$concentration, function(z) sum(z == 0))
 ```
 
-Every zero is at one of the three highest concentrations, which is what a yield
-measurement does when the symbionts are dead. `bayesnec` substitutes for both
-bounds, a zero becoming one tenth of the smallest non-zero value and a one being
-reduced by an absolute 0.001, and `bnec_record()` reports after the fit what was
-altered. This series is therefore modelled through that substitution rather than
-as recorded, and a methods section has to say so.
+Every zero is at one of the three highest concentrations, and `?herbicide`
+records what they are. `fvfm` is recorded to two decimal places, so a reading of
+0.00 is a yield that fell below 0.005 and was rounded down to the recording step.
+*Hurdle and zero-inflated concentration–response models*
+(`vignette("example6")`) gives the evidence, which is that every recorded value
+is a multiple of that step and that zeros appear only for the herbicides whose
+yield falls below it.
 
-The substitution is a workaround and not a model of the process. These zeros look
-meaningful rather than a recording floor: they are the response saturating at
-total effect, and they are concentrated where that is expected. Module 5 covers
-the hurdle and zero-inflated families, and `zero_inflated_beta()` is what models
-a response of this shape explicitly. The analysis below keeps the `Beta` with the
-substitution, because that is what the published treatment of these data used and
-what the comparison across seven herbicides is built on, but step 4 returns to the
-consequence.
+A reading of that kind is known only to be somewhere between 0 and 0.005, which
+makes it a censored observation and not a response saturating at total effect.
+`bayesnec` substitutes for both bounds, a zero becoming one tenth of the smallest
+non-zero value and a one being reduced by an absolute 0.001, and `bnec_record()`
+returns after the fit what was altered. For these data the substituted 0.001 is
+inside the interval the reading is known to fall in, so the substitution is
+defensible here, although a methods section still has to state that it was
+applied. `cens()` states the bound exactly, by declaring each zero as
+left-censored at 0.005, and the seven-herbicide comparison in
+`vignette("example4")` fits these data that way. The analysis below keeps the
+uncensored `Beta`, which is the published treatment of this series, and step 4
+returns to what the zeros do to the dispersion.
+
+`bnec()` prints a message naming the substitution it made and suggesting
+`zero_inflated_beta()`, which is the right suggestion for a `Beta` response whose
+zeros mark a distinct event, such as a dead individual. Here they do not, and a
+zero-inflated fit would estimate a no-effect concentration for the probability of
+rounding to zero, which is a property of the instrument.
 
 ```{r}
 #| label: family
 fam <- Beta(link = "identity")
 ```
 
-`bnec()` sets `link = "identity"` by default on every family, so that `top`,
-`bot` and `nec` are estimated on the scale of the response and remain directly
-interpretable. It is written out here for clarity. Supplying a family with a
-different link overrides that default, and the model then fits a non-linear curve
-to the transformed mean rather than to the mean, with the parameters no longer on
-the response scale.
+`bnec()` fits on the identity link, so that `top`, `bot` and `nec` are estimated
+on the scale of the response and remain directly interpretable. A family named
+without a link, as `"Beta"` or `Beta()`, is fitted on the identity link whatever
+that family's own default; a family object held in a variable keeps its own
+links, with a message where the mean link is not the identity, as `?bnec`
+describes. The link is therefore written out above because `fam <- Beta()`
+assigned and passed the same way would fit the curve to the logit of the mean,
+with `top`, `bot` and `nec` no longer on the response scale.
 
 ### The scale of the predictor
 
@@ -207,8 +224,10 @@ The mechanics are four:
   apply it to the data before the call.
 - Add any offset to the data yourself first. For `log(x)`, a control recorded as
   `0` arrives at the data check as `log(0)` and the fit stops.
-- Back-transform the estimates through `xform`, which `nec()`, `ecx()`,
-  `nsec()`, `curve_params()` and `autoplot()` all take. Step 5 does this.
+- Take the estimates as they come. Where the transform is written inside
+  `crf()`, `nec()`, `ecx()`, `nsec()`, `curve_params()` and `autoplot()` apply
+  its inverse and return concentrations, and `x_scale = "fitted"` returns the
+  scale the curve was fitted on instead. Step 5 shows both.
 - Report the scale alongside any value reported.
 
 ::: {.callout-note collapse="true" title="Zero on the predictor axis"}
@@ -309,7 +328,7 @@ data.frame(elpd_loo = round(sapply(scale_fits, elpd), 1),
 ```
 
 Fitting `nec4param` on the log axis rather than the raw axis raises `elpd_loo`
-by 23.7. The three equations fitted on the log axis span 4.3 between them. On
+by 23.6. The three equations fitted on the log axis span 4.3 between them. On
 these data the scale separates the fits by about five times what the choice of
 equation does.
 
@@ -322,8 +341,10 @@ one a plot of the curve would show. `elpd_loo` is what reports it.
 A logged predictor spanning `r round(log(min(ametryn$concentration)), 2)` to
 `r round(log(max(ametryn$concentration)), 2)` takes negative values, which
 excludes the equations that raise the predictor to a fractional power. Every
-estimate is returned on the logged scale unless `xform` is supplied, and step 5
-returns them.
+estimate is nonetheless returned as a concentration, because the transform was
+written inside `crf()` and the estimators apply its inverse. Step 5 shows both
+scales, and the warning `xform` gives when it is applied to an estimate that is
+already a concentration.
 
 `nec_data`, the simulated example modules 2 to 4 use, is left on the linear
 scale throughout this course. It is 100 random draws rather than a designed
@@ -335,10 +356,13 @@ package.
 ## 2. Fitting the candidate set
 
 The whole `decline` set is fitted in one call, under the family chosen in step 1.
-`model = "decline"` requests the equations that describe a declining response, of
-which there are `r length(models()$decline)` currently in `bayesnec`. The
-remaining equations describe hormesis, a response that rises above the control
-before it falls, and there is no evidence of hormesis in these data.
+`model = "decline"` requests the `r length(models()$decline)` equations without a
+hormesis term, which are the declining equations together with `ecxflat`, whose
+fitted mean is constant; module 3 describes `ecxflat` and what weight on it
+means. The `hormesis` group contains the `r length(models()$hormesis)` equations
+that allow the response to rise above the control before it falls, and there is
+no evidence of hormesis in these data. `necsigm` is in neither group, as
+`?models` records.
 
 The settings below are deliberately *under* `bnec()`'s defaults, and that is a
 decision made for this module rather than advice. These data are well behaved at
@@ -414,6 +438,10 @@ records the priors and initial values each was given, which are built inside
 names(failed_models(m7_am_reduced))
 ```
 
+It is `NULL` here, so every equation the set attempted produced draws. Whether
+those draws describe the posterior adequately is step 3's question, and it is a
+different one.
+
 `substitutions` reports the changes `check_data()` made to the response because
 the family cannot represent a value as recorded.
 
@@ -441,11 +469,24 @@ summary(m7_am_reduced)
 candidate contributes, summing to one across the set. The weights come from
 PSIS-LOO, with `loo_model_weights()` applied to the `loo` objects `brms` computes
 for each fit. The method printed, `pseudobma_bb_weights`, is pseudo-BMA with the
-Bayesian bootstrap, which is the `bayesnec` default. The `waic` column is reported
-beside the weights and is not used to compute them. Where a model reports Pareto
-*k* values above 0.7 for a few observations, `brms` warns, and the weights remain usable while the estimates
-behind them are flagged as unreliable at those points. That belongs in a methods
-statement alongside the weights themselves.
+Bayesian bootstrap, which is the `bayesnec` default, and the header states the
+leave-out rule the scores were computed under. `elpd` is the expected log
+predictive density the weights are computed from, and `waic` is printed beside it
+and is not used.
+
+Three further blocks follow the weights. The Bayesian R² of each equation
+measures how much of the variation in the response its fitted curve describes,
+and `ecxflat` has 0.00 because its fitted mean is constant. The table of
+divergent transitions is the count step 3 screens on. The closing line names the
+`bayesnec` installation that fitted the object, which is what `bnec_version()`
+returns in full, and keeps a saved object attributable to the version that
+produced it.
+
+Printing the summary also raises a warning for each diagnostic that is outside
+its usual bound, which here names an equation whose Rhat is above 1.01 and every
+equation whose simulated control spread differs from the observed by more than 15
+per cent. The first is the screen of step 3 and the second is the fit check of
+step 4; the warning is a prompt to run them rather than a result on its own.
 
 ## 3. Sampler diagnostics and screening
 
@@ -454,8 +495,8 @@ Every equation in the fitted set produced draws; the ones that did not are in
 the posterior adequately. Whether a model fits the data is a separate question,
 answered in step 4.
 
-`check_sampling()` reports per candidate model, so the whole set is screened in
-one call rather than model by model.
+`check_sampling()` returns one row per candidate model, so the whole set is
+screened in one call rather than model by model.
 
 ```{r}
 #| label: sampling-reduced
@@ -463,34 +504,44 @@ check_sampling(m7_am_reduced)
 ```
 
 The table gives one row per fitted model with three diagnostics: the largest
-Rhat, the smallest effective sample size, and the number of divergent
-transitions. Each is compared against a cutoff, and `failed` is `TRUE` where any
-of the three is missed.
+Rhat, the smallest effective sample size, and the divergent transitions, as a
+count in `n_divergent` and as a share of the retained draws in
+`divergent_ratio`. Each is compared against a cutoff, and `failed` is `TRUE`
+where any of the three is missed.
 
 The cutoffs are arguments to `check_sampling()` and can be changed. The Rhat
 default of 1.01 and the ESS default of 400 follow published recommendations
-[@Vehtari2021]; the divergence default of 10 does not. Stan's own guidance is
-that *any* divergence means the sampler failed to explore the posterior. The
-default of ten is a package convention rather than a published recommendation,
-because these non-linear models commonly produce a small number of divergent
-transitions near a parameter boundary, as `?check_sampling` describes.
+[@Vehtari2021]; the divergence default does not. `divergence_cutoff` is the
+share of the retained draws that may be divergent transitions, and its default
+of 0.00125 is 10 of the 8000 draws `bnec()` retains. Stan's own guidance is that
+*any* divergence means the sampler failed to explore the posterior, and
+`?check_sampling` records that the default was chosen without an analysis of
+bias and that Stan's documentation gives no acceptable share.
+
+A simulation study of how that limit changes a model average, *Divergent
+transitions and the screening of model averages* (`vignette("example11")`),
+recommends refitting each equation that fails the screen at a higher
+`adapt_delta` and then screening with `divergence_cutoff = 0.2`. The study is
+still under peer review, so the default stays at 0.00125, and the code below uses
+it. The refit at a higher `adapt_delta` is the first response to a failed screen
+under either limit, and step 3 makes it.
 
 Read `min_ess` rather than `min_ess_ratio` when deciding. The 400 is an absolute
 floor, below which the Rhat and ESS estimates are themselves unreliable, and it
 corresponds to 100 draws per chain at the four chains `bnec()` fits by default.
-Both the ESS and the divergence cutoffs are absolute counts, and the number of
-draws changes what each of them demands, in opposite directions. At the
+It is the only one of the three cutoffs that is a count, so the number of
+retained draws changes what it demands: at the
 `r (4000 - floor(4000 / 5) * 4) * 2` draws retained here a model must reach an
 efficiency ratio of
 `r sprintf("%.3f", 400 / ((4000 - floor(4000 / 5) * 4) * 2))` to clear 400,
-against `r sprintf("%.3f", 400 / 8000)` at the default 8000, so the ESS cutoff is
-harder to clear at these settings. Ten divergent transitions, on the other hand,
-is `r sprintf("%.2f", 100 * 10 / ((4000 - floor(4000 / 5) * 4) * 2))` per cent of
-the retained draws here and `r sprintf("%.3f", 100 * 10 / 8000)` per cent at the
-default, so at an equal divergence rate the same fit produces more of them at the
-defaults and that cutoff is harder to clear there. Neither setting is uniformly
-stricter, and a screen result is therefore a property of the settings as much as
-of the model. State the settings used.
+against `r sprintf("%.3f", 400 / 8000)` at the default 8000, and the remedy
+`?check_sampling` gives is to retain more draws rather than to lower
+`ess_cutoff`. The divergence criterion is a share and so does not change with the
+number of draws, because Stan records divergent transitions only at the
+iterations it saves, so thinning reduces their number but not, in expectation,
+their share. A screen result is nonetheless a property of the settings as much as
+of the model, since the reduced settings here are the stricter on the ESS
+criterion. State the settings used.
 
 ### Kinds of failure
 
@@ -500,7 +551,7 @@ missed, and whether divergent transitions are among them.
 ```{r}
 #| label: failure-kinds
 cs <- check_sampling(m7_am_reduced)
-cs[cs$failed, c("model", "max_rhat", "min_ess", "n_divergent")]
+cs[cs$failed, c("model", "max_rhat", "min_ess", "n_divergent", "divergent_ratio")]
 ```
 
 An equation that misses the effective sample size or Rhat threshold with no
@@ -508,41 +559,52 @@ divergent transitions has been sampled from a posterior the sampler could
 traverse. It was not sampled for long enough to describe that posterior, and both
 diagnostics are themselves estimated less precisely from fewer draws. Refitting
 with a higher `iter` is what such an equation needs, and it is expected to pass
-once it has them, so excluding it on this evidence would be premature.
+once it has them, so excluding it on this evidence would be premature. All
+`r sum(cs$failed)` equations the screen removed here are of that kind.
 
-Divergent transitions are different, because they describe the posterior rather
-than the run. A divergence is recorded when the sampler's trajectory through
-parameter space goes numerically unstable, which happens where the posterior has
-curvature too sharp for the step size adapted during warmup. Taking more draws
-samples the same surface for longer and does not smooth it. Where such an
-equation is also the most heavily parameterised in the set, the usual explanation
-is that the design does not support it.
+Divergent transitions are the second kind, because they describe the posterior
+rather than the run. A divergence is recorded when the sampler's trajectory
+through parameter space goes numerically unstable, which happens where the
+posterior has curvature too sharp for the step size adapted during warmup. Taking
+more draws samples the same surface for longer and does not smooth it: the remedy
+is a smaller step size, which is what a higher `adapt_delta` asks the sampler to
+adapt during warmup. `ecxll5` records
+`r cs$n_divergent[cs$model == "ecxll5"]` divergent transition of the
+`r (4000 - floor(4000 / 5) * 4) * 2` retained here, a share of
+`r sprintf("%.5f", cs$divergent_ratio[cs$model == "ecxll5"])`, which is below the
+limit and so does not fail it. A handful of divergences near a parameter boundary
+is what the default limit is set to tolerate, and it is also why the share is
+worth watching across refits rather than being treated as a pass or a fail.
+
+The third kind is an equation the design cannot support. Where an equation has
+more curve parameters than the concentrations can determine, its posterior is
+flat in some direction, and sampling a flat direction for longer does not locate
+a maximum that is not there. Adjusting the settings to retain such an equation
+does not address the problem, because the experiment does not contain the
+information the equation needs. The parameter counts of the set show which
+equations are exposed to this.
 
 ```{r}
 #| label: parameters
-fitted_mods <- c(cs$model, names(failed_models(m7_am_reduced)))
-n_par <- vapply(fitted_mods,
+n_par <- vapply(cs$model,
                 function(m) length(names(show_params(m)[[1]]$pforms)),
                 integer(1))
-data.frame(model = fitted_mods, parameters = n_par,
-           produced_draws = fitted_mods %in% cs$model,
+data.frame(model = cs$model, parameters = n_par, failed = cs$failed,
            row.names = NULL)
 ```
 
-`check_sampling()` reports only the equations that produced draws, so
-`r paste(names(failed_models(m7_am_reduced)), collapse = ", ")` is added above
-from `failed_models()`: it is the equation with the most curve parameters in the
-set, at `r length(names(show_params("ecxll5")[[1]]$pforms))` against
-`r max(vapply(cs$model, function(m) length(names(show_params(m)[[1]]$pforms)), integer(1)))`
-for any equation that did fit.
-
 The series has `r length(unique(ametryn$concentration))` distinct
-concentrations, and an equation with more curve parameters than the design can
-determine has a posterior that is flat in some direction. Sampling a flat
-direction for longer does not locate a maximum that is not there. Adjusting the
-settings to retain an equation in that position does not address the problem:
-the fit fails because the experiment does not contain the information the
-equation needs. Report it as excluded, and say why.
+concentrations, and `ecxll5` has the most curve parameters of the set at
+`r length(names(show_params("ecxll5")[[1]]$pforms))`. No equation of this set
+failed to fit under `bayesnec` 3.0.0, so `failed_models()` is empty and the third
+kind has no worked example here. Under `bayesnec` 2 `ecxll5` did not fit these
+data at all, and the course reported that as a limit of the design. The
+3.0.0 release notes record the actual cause, which is that `ecxll5` failed to
+initialise where the starting value of `f` made its powered denominator overflow,
+and that the curve is now evaluated in an equivalent and numerically stable form.
+A failure to fit can therefore be a property of the software version as much as
+of the design, which is one reason an analysis states the version it was produced
+under.
 
 Where an equation's Rhat or effective sample size sits at the threshold, which
 side of it the equation falls on is sensitive to the seed, and another run may
@@ -610,12 +672,16 @@ screened_reduced <- screen_models(m7_am_reduced)
 ```
 
 `screen_models()` runs the same diagnostics as `check_sampling()`, drops what
-failed, and reports which models were removed and why, one line per model naming
+failed, and names which models were removed and why, one line per model naming
 every threshold it missed. The `p_waic` warnings printed beneath the message
 come from the WAIC recomputed for the `waic` column when the set is rebuilt; the
-weights use PSIS-LOO and are not computed from it. An exclusion step that
-leaves no record is not reproducible, which is why the message is on by default
-and why `quiet = TRUE` should not be used in an analysis that will be reported.
+weights use PSIS-LOO and are not computed from it. The message about `ecxflat`
+is a consequence of rebuilding the set: the no-effect estimate is recomputed and
+`ecxflat`, whose fitted mean is constant, has no crossing to estimate, so its
+draws are **censored** at the end of the range. Step 5 returns to what a censored
+estimate is and how it is reported. An exclusion step that leaves no record is not
+reproducible, which is why the message is on by default and why `quiet = TRUE`
+should not be used in an analysis that will be reported.
 
 If every candidate fails, `screen_models()` stops with an error listing the
 reasons rather than returning a meaningless average, which signals a return to
@@ -628,9 +694,16 @@ screened fit rather than rescaled by hand.
 
 ### Raising the settings
 
-The screen has identified the equations that did not sample adequately. For those
-that reported no divergent transitions, the remedy is the one step 2 deferred:
-fit again at `bnec()`'s defaults.
+The screen has identified the equations that did not sample adequately, and the
+remedy is the one step 2 deferred: fit again at `bnec()`'s defaults, with
+`adapt_delta` raised as well.
+
+The whole set is refitted here because that is one call and one object to keep
+track of. *A complete analysis workflow* (`vignette("example9")`) refits only the
+equations that failed, with more draws for a missed Rhat or effective sample size
+and a higher `adapt_delta` for divergent transitions, and puts them back into the
+set before screening again. That requires less sampling on a large set, and it
+leaves the equations that passed as they were.
 
 ```{r}
 #| label: fit-am-default
@@ -652,12 +725,12 @@ how far the sampler may travel in one iteration and is the remedy for a warning
 that the tree depth was hit. Both `control` arguments are passed through to
 `brms::brm()` by `...`.
 
-Neither `control` argument was needed here: no equation in either run recorded a
-divergent transition. They are set because a candidate set of this size on real
-data commonly produces a few on at least one equation, and because a run whose
-settings are stated is reproducible while one relying on defaults that change
-between versions is not. Both increase runtime, `adapt_delta` substantially, and
-neither corrects a misspecified model.
+Neither `control` argument was strictly needed here, because no equation failed
+the divergence criterion at the reduced settings. They are set because a candidate
+set of this size on real data commonly produces divergences on at least one
+equation, and because a run whose settings are stated is reproducible while one
+relying on defaults that change between versions is not. Both increase runtime,
+`adapt_delta` substantially, and neither corrects a misspecified model.
 
 ```{r}
 #| label: load-am-default
@@ -683,26 +756,28 @@ fit_screened <- screen_models(m7_am_fit)
 The comparison between the two runs is the point of having made both. Every
 equation the screen removed at the reduced settings
 (`r paste(cs$model[cs$failed], collapse = ", ")`) passes here, on the same data
-and the same priors, because it was given more draws. Both had missed the
-effective sample size threshold with no divergent transitions, which is the first
-kind of failure, and more draws corrected them as that diagnosis predicted.
+and the same priors, because it was given more draws. Each had missed the Rhat or
+the effective sample size threshold with no divergent transitions, which is the
+first kind of failure, and more draws corrected them as that diagnosis predicted.
 `ecxwb1` rose from an effective sample size of
 `r sprintf("%.0f", min(cs$min_ess[cs$model == "ecxwb1"]))` to
-`r sprintf("%.0f", min(check_sampling(m7_am_fit)$min_ess[check_sampling(m7_am_fit)$model == "ecxwb1"]))`.
+`r sprintf("%.0f", min(check_sampling(m7_am_fit)$min_ess[check_sampling(m7_am_fit)$model == "ecxwb1"]))`,
+and the screen retains all `r nrow(cs)` equations here.
 
-No equation in either run recorded a divergent transition, so the second kind of
-failure does not arise on these data. Where it does, more sampling does not
-change the curvature the sampler could not traverse, and because the divergence
-cutoff is an absolute count, a longer run reports proportionally more divergences
-at an unchanged rate. Raising the settings makes that failure easier to see.
+The divergent transitions of `ecxll5` are the one diagnostic that did not
+disappear with the extra draws: it records
+`r check_sampling(m7_am_fit)$n_divergent[check_sampling(m7_am_fit)$model == "ecxll5"]`
+of 8000 here against `r cs$n_divergent[cs$model == "ecxll5"]` of
+`r (4000 - floor(4000 / 5) * 4) * 2` before, a share below the limit in both
+runs. These two runs differ in `adapt_delta` as well as in the number of draws,
+so neither change can be credited with that result on its own; separating them
+would need a third fit, at the default draws and the default `adapt_delta`, which
+is not made here.
 
-`r paste(names(failed_models(m7_am_fit)), collapse = ", ")` still fails to fit at
-all, which is the third kind and the one the parameter count anticipated. More
-sampling did not make it fit and would not be expected to.
-
-The priors and initial values a failed equation was given are retained on the
-failed fit and are the starting point for an adjustment if one is wanted, as
-`?failed_models` sets out.
+No equation failed to fit in either run, so the third kind of failure has no
+example on these data. Where it does occur, the priors and initial values a
+failed equation was given are retained on the failed fit and are the starting
+point for an adjustment if one is wanted, as `?failed_models` sets out.
 
 ## 4. Fit diagnostics
 
@@ -765,13 +840,15 @@ unreliable, which is what `check_fit()` puts a number on.
 variability and the observed level *locally*, within each concentration group,
 with the control flagged.
 
-The control is the lowest value of the predictor, which is `bayesnec`'s
-convention throughout. Both estimators read their reference from the posterior of
-the fitted mean there: `nsec()` sets its significance reference from it, and every
-**EC~x~** is measured from it as well. Control variability therefore propagates
-into every threshold the analysis reports, not only the no-effect concentration.
-An experiment whose lowest treatment is not a control is being analysed on that
-assumption and should say so.
+The control is the lowest value of the predictor unless `bnec(x_control = )`
+states another, which is `bayesnec`'s convention throughout. Both estimators take
+their reference from the posterior of the fitted mean there: `nsec()` sets its
+significance reference from it, and every **EC~x~** is measured from it as well.
+Control variability therefore propagates into every threshold the analysis
+reports, not only the no-effect concentration. An experiment whose lowest
+treatment is not a control is analysed on that assumption unless `x_control` is
+given, which also sets the lower bound of the default `nec` and `ec50` priors and
+the start of the prediction grid.
 
 Identifying the control by position rather than by value keeps the convention
 intact under a common preparation. Analysis is often done on a log scale, and a
@@ -796,6 +873,15 @@ A continuous response has genuine residual variability at every concentration, s
 `obs_sd`, `sim_sd` and the ratio between them are all finite and informative, and
 `ppp_sd` is not forced to 0 or 1 by construction as it can be for a binomial
 response near total mortality.
+
+The Pareto *k* block printed beneath the table belongs to the model weights
+rather than to the fit check. `k` measures how well the leave-one-out
+approximation behind `elpd` describes the effect of leaving out one observation,
+and a value above the 0.7 cutoff means that score is approximated poorly for that
+observation. `n_high_k` is 0 for every equation here, so the weights of step 2
+rest on scores that the approximation describes adequately. Where it is not,
+`loo_controls = list(refit = TRUE)` refits each equation without the offending
+observation and scores it exactly.
 
 Read `ppp_mean` and `ppp_sd` rather than the ratios. The posterior predictive
 p-value is `mean(sim >= obs)`, so a value near 0.5 says the observed statistic
@@ -878,9 +964,8 @@ suffices and the control agrees. Ametryn declines to a fitted mean of
 from.
 
 The zeros of step 1 account for the spread at the highest concentrations. There
-the response is not a small number with a little scatter around
-it; it is a mixture of readings at exactly zero and readings still some way above
-it.
+the response is not a small number with a little scatter around it; it is a
+mixture of readings recorded as zero and readings still some way above it.
 
 ```{r}
 #| label: top-conc-response
@@ -890,13 +975,13 @@ sort(round(top$fvfm, 3))
 ```
 
 A single `Beta` mean with a single dispersion cannot describe a response of that
-shape, and the spread it has to account for there is what sets `phi` low. The
-substitution of step 1 keeps those readings inside the family's support without
-changing what they are. Modelling them as what they are, with
-`zero_inflated_beta()` or a hurdle family, addresses the cause rather than the
-symptom; the dispersion sub-model addresses the symptom directly by letting the
-spread vary. Module 5 covers the dispersion sub-model, which is written as a term
-in the formula.
+shape, and the spread it has to account for there is what sets `phi` low. Two
+remedies address different parts of this. Declaring each zero as left-censored at
+0.005 with `cens()` states what the reading is, which is a yield below the
+recording step, and `vignette("example4")` fits these data that way. The
+dispersion sub-model lets the simulated spread vary along the predictor, which is
+the discrepancy `check_fit()` has just measured, and the section below fits it.
+Module 5 covers both, which are written as terms in the formula.
 
 ```{r}
 #| label: fig-checkfit
@@ -956,10 +1041,12 @@ load("vignettes/fits/m7_am_disp.RData")
 
 `ecx4param` is named directly because it is the equation `pull_best()` returned
 above, so this is the same equation on the same data with the same priors,
-differing only in how the spread is modelled. Read the weight before copying the
-name: `ecx4param` and `ecxll4` are separated by 0.015 of the weight on these
-data, so the selection could change with the seed or the settings, and the
-equation to refit is whichever `pull_best()` returns in your own run.
+differing only in how the spread is modelled. Check the weight before copying the
+name: `ecx4param` and `ecxll4` are separated by
+`r sprintf("%.3f", diff(sort(fit_screened$mod_stats$wi, decreasing = TRUE)[2:1]))`
+of the weight on these data, so the selection could change with the seed or the
+settings, and the equation to refit is whichever `pull_best()` returns in your
+own run.
 
 ```{r}
 #| label: checkfit-disp
@@ -1032,7 +1119,7 @@ ggplot(bands, aes(x = concentration)) +
   facet_wrap(~ fit) +
   scale_x_continuous(transform = "log", breaks = conc_breaks) +
   labs(x = expression(paste("Concentration (", mu, "g ", L^-1, ")")),
-       y = "Maximum effective quantum yield") +
+       y = "Effective quantum yield") +
   theme_classic()
 ```
 
@@ -1054,23 +1141,29 @@ The consequence that matters is for the estimate.
 
 ```{r}
 #| label: nsec-comparison
-rbind(`constant dispersion` = nsec(best_fit, xform = exp),
-      `disp(~ log(concentration))` = nsec(m7_am_disp, xform = exp))
+nsec_compare <- rbind(
+  `constant dispersion` = nsec(best_fit),
+  `disp(~ log(concentration))` = nsec(m7_am_disp))
+nsec_compare
 ```
 
-The *NSEC* falls by about a third once the control variability is described
-correctly, and its credible interval narrows to less than half its width. This
-is the direction *Convergence and fit* predicted, and correcting the dispersion
-returns a lower and more protective concentration.
+The *NSEC* falls by
+`r sprintf("%.0f", 100 * (1 - nsec_compare[2, "Q50"] / nsec_compare[1, "Q50"]))`
+per cent once the control variability is described correctly, and its credible
+interval narrows to
+`r sprintf("%.0f", 100 * (nsec_compare[2, "Q97.5"] - nsec_compare[2, "Q2.5"]) / (nsec_compare[1, "Q97.5"] - nsec_compare[1, "Q2.5"]))`
+per cent of its width. This is the direction *Convergence and fit* predicted, and
+correcting the dispersion returns a lower and more protective concentration.
 
 Two cautions. The comparison above is one equation, not the model-averaged set
 this module reports elsewhere, and a set refitted with a dispersion sub-model
 would have to be screened and weighted again before its average could be quoted.
-And the sub-model treats the symptom: the zeros of step 1 are still being
-modelled through a substitution, and `zero_inflated_beta()` addresses that
-directly. Which to reach for depends on whether the zeros are a response
-saturating at total effect or a measurement floor, and that is a question about
-the assay rather than about the fit.
+And the sub-model does not change how the zeros are treated: they are still
+modelled through the substitution of step 1, and `cens()` is what states their
+bound. Whether a left-censored fit would leave this dispersion result intact has
+not been measured here, and it may not, because censoring changes the response at
+the three highest concentrations, which is where the spread that sets `phi` low
+comes from.
 
 ## 5. The reported estimates
 
@@ -1088,25 +1181,43 @@ be reported as a *NEC*.
 
 ### The scale an estimate is on
 
-The predictor was logged in the formula, so the threshold is returned on that
-scale. `nec()`, `nsec()` and `ecx()` all take an `xform` argument to put it back
-on the measured one.
+The predictor was logged in the formula, and the estimators undo that. `nec()`,
+`nsec()`, `ecx()` and `curve_params()` return a concentration by default, and
+`x_scale = "fitted"` returns the value on the scale the curve was fitted on.
 
 ```{r}
 #| label: report-scale
-rbind(log_scale = nec(fit_screened),
-      measured  = nec(fit_screened, xform = exp))
+ne <- nec(fit_screened)
+rbind(concentration = ne,
+      fitted_scale  = nec(fit_screened, x_scale = "fitted"))
 ```
 
-Only the second row is on the measured scale. The first is its natural
-logarithm. Here the logged median is negative, so it cannot be a concentration
-and the error announces itself. A threshold above 1 has a positive logarithm,
-which can land in the same numeric range as a concentration: a threshold of 20
-has a logarithm of 3.0, and either value would pass unremarked in a series
-running from `r min(ametryn$concentration)` to `r max(ametryn$concentration)`.
-Reporting the logarithm as the concentration understates the threshold, in that
-example by a factor of about 7. A reported value has to state the scale it is
-on.
+The first row is in $\mu g L^{-1}$ and the second is its natural logarithm. The
+logged median here is negative, so it could not be mistaken for a concentration.
+A threshold above 1 has a positive logarithm, which can fall in the same numeric
+range as a concentration: a threshold of 20 has a logarithm of 3.0, and either
+value would pass unremarked in a series running from
+`r min(ametryn$concentration)` to `r max(ametryn$concentration)`. A reported
+value has to state the scale it is on.
+
+In `bayesnec` 3.0.0 the error to guard against runs the other way, because the
+estimate arrives as a concentration already. `xform` is applied *after* the
+inverse of the inline transform, so `xform = exp` exponentiates a concentration:
+the median of
+`r sprintf("%.2f", ne["Q50"])` $\mu g L^{-1}$ above would be
+reported as `r sprintf("%.2f", exp(ne["Q50"]))`. The estimators
+give one warning per session when this happens,
+
+```
+The estimate is on the recorded scale after the inverse of log(concentration);
+xform was applied to the recorded concentration. Pass x_scale = "fitted" to
+apply xform to the fitted scale.
+```
+
+and nothing marks the tables printed after it, so an analysis written against
+`bayesnec` 2, where `xform = exp` was how a logged estimate was returned to
+concentrations, reports every later estimate on the wrong scale. Check inherited
+code for it.
 
 ### The parameters of the curve
 
@@ -1117,25 +1228,26 @@ each row.
 ```{r}
 #| label: tbl-curveparams
 #| tbl-cap: "Fitted curve parameters for ametryn, with the weight of the equation each came from."
-curve_params(fit_screened, xform = exp)
+curve_params(fit_screened)
 ```
 
 Nothing is averaged across the rows, for the reason module 4 gives: the
 equations of a set do not share a parameter list, so an average would be taken
-over a different subset of the set for each parameter. Read each row against the
-weight beside it. `xform` reaches `nec` and `ec50` and no other parameter,
-because those two are on the scale of the predictor while `top`, `bot` and
-`beta` are levels of the response or shape parameters.
+over a different subset of the set for each parameter. Each row is interpreted
+against the weight beside it. `nec` and `ec50` are returned as concentrations and
+take `x_scale` as the estimators do, because those two are on the scale of the
+predictor; `top`, `bot` and `beta` are levels of the response or shape parameters
+and are unaffected by either scale.
 
 ### Effect concentrations and censoring
 
-The other commonly required endpoint is an **EC~x~**, read from the same
+The other commonly required endpoint is an **EC~x~**, estimated from the same
 screened set.
 
 ```{r}
 #| label: report-ecx
-ecx(fit_screened, ecx_val = 10, xform = exp)
-ecx(fit_screened, ecx_val = 50, xform = exp)
+ecx(fit_screened, ecx_val = 10)
+ecx(fit_screened, ecx_val = 50)
 ```
 
 Both are model-averaged over the screened set. Every **EC~x~** and *NSEC* is
@@ -1146,13 +1258,32 @@ decline is measured against: `"absolute"`, the default, takes it against 0, and
 different questions and give different numbers, so the value used has to be
 stated. `?ecx` sets out all four values and what each measures against.
 
-A target the curve never reaches within the tested range returns `NA` for the
-affected draws, with a warning naming how many. That is a reportable outcome
-rather than a failure: it says the design did not reach the effect size asked
-for. An **EC~x~** summarised over the remaining draws is a **censored** estimate
-and has to be reported as one, naming how many draws were excluded and that the
-value is bounded below by the highest concentration tested. Reported without that
-label it reads as an ordinary estimate and understates the true value.
+A draw whose curve does not cross the target within the predictor range has no
+estimate there, and 3.0.0 treats it as **censored**: the draw keeps its rank in
+the summary and is given no value, so a quantile falling among such draws is
+returned as the end of the range rather than as an estimate. `ecxflat` in this
+set is the clearest case, because its fitted mean is constant and so never
+crosses the *NSEC* reference.
+
+```{r}
+#| label: censored-nsec
+#| warning: true
+nsec_flat <- nsec(pull_out(fit_screened, "ecxflat"))
+nsec_flat
+attr(nsec_flat, "censored_summary")
+```
+
+The warning names the number of draws censored and the bound they are censored
+at. `censored_summary` records the same thing for each quantile: `bound` is
+`">="` where the entry is a lower bound and `"<="` where it is an upper one,
+`upper` and `lower` are the ends of the range, and `n_above` and `n_below` count
+the draws beyond each end. Every entry becomes an order statistic once any draw
+is censored, so the other end of the interval changes slightly as well.
+
+Censoring is a reportable outcome rather than a failure: it says the design did
+not reach the effect size asked for. Report it as a bound, naming how many draws
+were censored and at what concentration, because without that label it reads as
+an ordinary estimate and understates the true value.
 
 ### The estimate in a guideline derivation
 
@@ -1165,9 +1296,47 @@ alongside it: the two are now the most preferred statistical estimates, with an
 
 The same revision attaches a condition to the *NSEC*: one whose measured effect
 size exceeds 20% should probably not be used to derive a guideline value
-[@warne2025]. Module 3 covers the ECNSEC, which is the quantity that measures
-it, and an analysis reporting an *N(S)EC* for guideline use should report that
-alongside.
+[@warne2025]. `ecnsec()` returns that effect size, as the percentage decline from
+the control at the no-effect estimate, from the set already fitted.
+
+```{r}
+#| label: report-ecnsec
+ecnsec_am <- ecnsec(fit_screened)
+ecnsec_am
+```
+
+Module 3 covers the ECNSEC in full. For this set the median effect at the
+*N(S)EC* is `r sprintf("%.1f", ecnsec_am[1])`%, with an upper bound of
+`r sprintf("%.1f", ecnsec_am[3])`%, so the estimate is inside the 20% condition
+and the condition is met on these data.
+
+An estimate of this kind is also compared against a fixed concentration, such as
+a guideline value or a concentration measured in the field. `exceedance()`
+returns the posterior probability that the estimate is above a stated
+concentration. @flores2021 cite a proposed guideline value for diuron in marine
+waters of 0.43 $\mu g L^{-1}$, the PC99, which is the concentration intended to
+protect 99% of species.
+
+```{r}
+#| label: report-exceedance
+exceed <- exceedance(fit_screened, threshold = 0.43)
+exceed
+```
+
+The probability that the *N(S)EC* of ametryn is above that concentration is
+`r sprintf("%.3f", exceed$prob)`, so this
+endpoint is very likely below it. `prob_lower` and `prob_upper` bound the
+probability where censored draws leave the comparison undetermined, and they
+equal `prob` here because 0.43 $\mu g L^{-1}$ is inside the range of
+concentrations tested.
+
+Two qualifications accompany that number. The value was derived for diuron and
+not for ametryn, so here it is a common concentration at which the herbicides of
+this dataset can be compared and not a guideline value for this one. And a PC99 is
+intended to protect 99% of species, whereas this *N(S)EC* describes one endpoint
+of one coral species after a 10-hour exposure. *Comparisons and exceedance
+probabilities* (`vignette("example4")`) applies the same threshold to all seven
+herbicides of these data.
 
 ## Reporting the analysis
 
@@ -1189,10 +1358,15 @@ before fitting and why, and any equation that failed to fit at all.
 `bnec_record()` returns the first three and `failed_models()` the last.
 
 State the sampler settings: the number of retained draws rather than `iter`
-alone, because two of the three diagnostic cutoffs are absolute counts read
-against them, and any `control` values used, `adapt_delta` and `max_treedepth`
-among them. Both are Stan defaults unless set, and a fit that needed them raised
-is a different fit from one that did not.
+alone, because the ESS cutoff is a count compared against them, and any `control`
+values used, `adapt_delta` and `max_treedepth` among them. Both are Stan defaults
+unless set, and a fit that needed them raised is a different fit from one that
+did not.
+
+State the software: the version of `bayesnec`, and of R, `brms` and Stan beneath
+it. `bnec_version()` returns all of them for a fitted object, per equation,
+together with the source and commit the package was installed from, so a result
+stays attributable to the installation that produced it.
 
 State the diagnostic thresholds, all three of them. They are choices, they
 determine what was excluded, and `check_sampling()` allows each to be changed.
@@ -1204,21 +1378,22 @@ the design cannot support. Step 3 separated the three kinds.
 State the fit checks and what they showed, not only the sampler
 diagnostics. `check_fit()` reports whether the model reproduces the observed
 variability within each concentration, and the control row is the one both
-`nsec()` and `ecx()` read their reference from. Where the check shows a
+`nsec()` and `ecx()` take their reference from. Where the check shows a
 discrepancy, state its direction, because that determines whether the reported
 estimate is conservative or not. On the ametryn series above the fit
 oversimulates variability at the control, which makes the *N(S)EC* less
 protective rather than more.
 
 State the estimate settings: `sig_val`, which sets the *NSEC* reference and
-defaults to 0.01; `type`, which sets what an **EC~x~** is measured against and
-defaults to `"absolute"`; `resolution`, the number of grid points a crossing is
-interpolated on, which defaults to 200; and any `xform` used to return an
-estimate to the measured scale.
+takes the value recorded by `bnec()`, which is 0.01 unless it was changed there;
+`type`, which sets what an **EC~x~** is measured against and defaults to
+`"absolute"`; `resolution`, the number of grid points a crossing is interpolated
+on, which defaults to 500 in the estimators and to 1000 in `bnec()` itself; and
+the scale each estimate is on, with any `x_scale` or `xform` given.
 
 State the estimates with their intervals and the weights of the retained
-equations, and the parameters of the fitted curve that the estimates were
-read from, which `curve_params()` returns.
+equations, and the parameters of the fitted curve the estimates were calculated
+from, which `curve_params()` returns.
 
 ## References
 

@@ -1,2 +1,2 @@
-"comparison","prob"
-"Cu-Zn",0.01375
+"comparison","prob","prob_lower","prob_upper","censored_first","censored_second"
+"Cu-Zn",NA,0.007875,0.008125,0.0105,0.00575

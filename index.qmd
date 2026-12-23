@@ -50,7 +50,8 @@ not taught; it is done beforehand.
 | 7 | [A worked case study](vignettes/7Example_case_study.qmd) | herbicide toxicity, start to finish |
 | 8 | [Factor covariates and groupings](vignettes/8Factor_covariates_and_groupings.qmd) | comparing curves and estimates across groups |
 
-No model is fitted when the site is built. Each module that fits shows the
+No model is fitted when the site is built, apart from the single `ecx4param`
+fit on the `drc` reference page below. Each module that fits shows the
 `bnec()` call and then loads the saved result. Module 8 reads summary tables
 instead, written by `scripts/generate_grouping_fits.R`, because the fits behind
 them take hours.

@@ -20,9 +20,10 @@ data(nec_data)
 Modules 2 and 3 fitted single models and set out the equations available. Both
 `bayesnec` and `drc` [@Ritz2015] offer more than twenty non-linear functions for
 concentration-response data, in two broad shapes: those beginning `nec`, which
-hold a threshold as a parameter, and those beginning `ecx`, which decline
-smoothly from the intercept. Module 3 plots both groups and says which toxicity
-estimate each one supports.
+include a threshold as a parameter, and those beginning `ecx`, which have no
+threshold parameter and, with the exception of the constant equation `ecxflat`,
+decline smoothly from the intercept. Module 3 plots both groups and says which
+toxicity estimate each one supports.
 
 This module fits more than one of them at a time, and reports an estimate that
 uses all of them.
@@ -88,9 +89,9 @@ threshold parameter exists. A candidate set holding both kinds of equation
 therefore holds both kinds of estimate.
 
 Averaging over such a set removes the need to decide in advance which shape the
-data have. A `nec` equation contributes its *NEC* parameter, an `ecx` equation
-contributes its *NSEC*, and each is weighted by how well that equation fits the
-data. The averaged quantity is written **N(S)EC**, to record that it mixes the
+data have. A threshold equation without a hormesis term contributes its `nec`
+parameter, every other equation contributes its *NSEC*, and each is weighted by
+how well that equation fits the data. The averaged quantity is written **N(S)EC**, to record that it mixes the
 two [@fisheretal2023].
 
 ![The N(S)EC. *NEC* values from threshold equations and *NSEC* values from smooth equations are combined by weight into one estimate, shown on the right against the *NEC* and *NSEC* it sits between. Reproduced from @fisheretal2023 under CC BY 4.0.](images/NSEC_ieam.jpg){#fig-nsecieam width=100% fig-align="center"}
@@ -108,7 +109,7 @@ Both compute time and object size scale with the size of the set. Every model is
 compiled and then sampled by Hamiltonian Monte Carlo, so a large set is slow and
 the result is large. Module 2's `nec3param` fit of these data samples in under
 three seconds, but compilation brings the wait to over half a minute: module 2's
-two fits took 73 seconds under `cmdstanr`. A set of twenty-three equations
+two fits took 73 seconds under `cmdstanr`. A set of twenty-four equations
 repeats that wait for each one.
 
 ## Combining single fits
@@ -167,6 +168,16 @@ The two are combined with `c()`:
 bmanecfit <- c(bnec_fit_new, bnec_fit)
 ```
 
+`c()` scores every equation again as it assembles the set, so that the weights
+come from one set of leave-one-out settings rather than from whatever each fit
+was made under. The message about Pareto *k* belongs to that scoring: it names
+the observations whose leave-one-out score the importance sampling could not
+approximate well, one of the 100 in `nec3param` here, and the `p_waic` warnings
+report the same difficulty for the WAIC. Weights computed with one approximate
+score among a hundred are usable; where many are named, `loo_controls =
+list(refit = TRUE)` refits each equation without the affected observations and
+scores them from the refit, at the price of fitting each equation again.
+
 ```{r}
 #| label: classes
 #| results: hold
@@ -211,29 +222,45 @@ fit_set <- bnec(y ~ crf(x, model = "decline"), data = nec_data, seed = 333)
 models()
 ```
 
-`nec` and `ecx` are the threshold and smooth equations respectively.
+`nec` are the ten equations with an `nec` parameter and `ecx` the fourteen
+without one.
 
 `decline` excludes the hormesis equations and is the most generally useful set
-where there is no evidence of hormesis.
+where there is no evidence of hormesis. It also excludes `necsigm`, which is in
+neither `decline` nor `hormesis`.
 
 `hormesis` are the equations allowing an initial increase.
 
 `bot_free` are the equations with no `bot` parameter, and so no estimated lower
-plateau, which are useful when the response curve is incomplete and estimates
-are needed beyond the observed range.
+plateau, whose mean changes with concentration. They are useful when the response
+curve is incomplete and estimates are needed beyond the observed range.
+`ecxflat` has no `bot` parameter either, and is not in this group, because its
+mean does not change with concentration.
 
 `zero_bounded` are the equations whose predicted response cannot fall below zero.
 
-`all` is every available equation. It currently includes `necsigm`, which should
-not be used; remove it with `amend()` if fitting the whole set.
+`ecxflat`, the constant equation module 3 describes, is in `ecx`, `decline` and
+`all`, so a default set now includes the possibility that the response did not
+change over the range tested. Weight on it is a result to report: a constant
+describes the data about as well as the declining curves do.
+
+`all` is every available equation. It includes `necsigm`, which should not be
+used: @fisheretal2023 extended the threshold model of @Fox2010 to a sigmoidal
+decline in `jagsNEC`, and report that on real data it often gave highly
+unresolved *NEC* estimates with very wide intervals, because a sigmoidal decline
+below a flat upper asymptote leaves the position of the break poorly determined.
+Remove it with `amend()` if fitting the whole set.
 
 The sets are not mutually exclusive, and `bayesnec` discards any model in the set
 that is unsuitable for the statistical distribution of the response, which module
 5 covers. `bnec_record()`, from module 2, names anything excluded that way.
 
-Everything shown of the three-equation `bayesmanecfit` assembled above holds
-for a set of eleven fitted this way, and the rest of this module stays with the
-three so that the page renders in reasonable time. *Fitting a set in parallel*
+Everything shown of the three-equation `bayesmanecfit` assembled above applies to
+a larger set fitted this way. The `decline` set applied to `nec_data`, whose
+response `bnec()` fits as a beta on the identity link, attempts 13 of its 15
+equations: `neclin` and `ecxlin` decay by subtraction, so they are dropped for a
+response bounded at zero and one. The rest of this module stays with the three
+so that the page renders in reasonable time. *Fitting a set in parallel*
 covers what to do once a set is large enough for the wait to matter, and module
 7 fits the whole `decline` set to real data.
 
@@ -254,9 +281,9 @@ from a single fit, because they now include uncertainty in the shape of the
 curve and not only in its parameters.
 
 The no-effect estimate annotated here, and reported in the summary below, is the
-N(S)EC: *NEC* values from the threshold equations in the set and *NSEC* values
-[@fisherfox2023] from the smooth ones, combined by weight. Module 3 covers why
-the two are different.
+N(S)EC: the `nec` parameter of `nec3param` and the *NSEC* [@fisherfox2023] of the
+two smooth equations, combined by weight. Module 3 covers why the two are
+different, and which equations give which.
 
 ## The summary
 
@@ -265,9 +292,13 @@ the two are different.
 summary(bmanecfit_more)
 ```
 
-The fitted models are listed with their weights. The summary warns that the
-averaged no-effect estimate contains *NSEC* values, and would warn if any fit had
-not converged, judged by Rhat.
+The fitted models are listed with their WAIC, their expected log pointwise
+predictive density and their weights. The summary notes that the averaged
+no-effect estimate combines sampled *NEC* and curve-derived *NSEC* values, prints
+the divergent transitions of each equation, and would warn if any equation had an
+*Rhat* above 1.01 or more divergent transitions than the limit `check_sampling()`
+applies. The closing line names the installation that fitted the set, which here
+is one installation for all three equations.
 
 `nec3param` takes most of the weight here, which is what should happen: these
 data were simulated from a threshold curve with the *NEC* at 1.5, using
@@ -322,7 +353,10 @@ from 0 and 1.
 
 Pseudo-BMA with the Bayesian bootstrap is the `bayesnec` default, and `bayesnec`
 passes it explicitly. The summary above names it, as
-`Method: pseudobma_bb_weights`. The reasoning is that the purpose of averaging here is to
+`Method: pseudobma_bb_weights; each observation left out`. The second half of
+that line names what was left out to compute each score: each level of a
+group-level term observed at a single concentration, where there is one, and
+each observation otherwise, as here. The reasoning is that the purpose of averaging here is to
 represent uncertainty about the shape of the curve rather than to minimise
 prediction error, and that stacking is not well suited to the sample sizes
 concentration-response experiments produce.
@@ -336,14 +370,17 @@ pseudo-BMA. Both routes now pass pseudo-BMA. The default is supplied where the
 set is assembled rather than at each entry point, so `c()`, `+`, `amend()` and
 `update()` weight a set built with the defaults as `bnec()` does, and the method
 used is recorded on the weights as `attr(mod_stats$wi, "method")`. Checked under
-`bayesnec` 2.1.3.39 with `loo` 2.8.0: the two fits in the packaged
+`bayesnec` 3.0.0 with `loo` 2.10.1: the two fits in the packaged
 `manec_example`, pulled out and recombined with `c()`, report `pseudobma`, as
 does the set fitted in one `bnec()` call. Weights from an older analysis are not
 necessarily comparable with weights computed now, which is one more reason to
 record the package version alongside the models fitted.
 
 The method is changed through the `loo_controls` argument of `bnec()` or
-`amend()`, which takes a named list with elements `fitting` and `weights`:
+`amend()`, which takes a named list of up to five elements. `weights` sets the
+method and its arguments, `fitting` passes arguments to `loo()`, and `report_k`
+turns off the Pareto *k* message of the `c()` call above. `?bnec` describes
+`leave_out` and `refit`.
 
 ```{r}
 #| label: loo-controls
@@ -354,16 +391,23 @@ bnec(y ~ crf(x, model = "decline"), data = nec_data,
 
 ## Elements of the fitted object
 
-`mod_stats` holds the fit statistics for every model in the set: the model name,
-the WAIC as returned by `brms`, the weight `wi`, and dispersion estimates where
-the response is modelled with a Poisson or binomial distribution.
+`mod_stats` contains the fit statistics for every model in the set: the model
+name, the WAIC as returned by `brms`, the expected log pointwise predictive
+density `elpd` that the weights were computed from, the weight `wi`, and
+dispersion estimates where the response is modelled with a Poisson or binomial
+distribution. `dispersion_P_over_1` is the posterior probability that the
+dispersion exceeds 1, and is `NA` for a beta response.
 
 ```{r}
 #| label: modstats
 bmanecfit_more$mod_stats
 ```
 
-The individual fits are retained and can be extracted with `pull_out()`:
+The individual fits are retained and can be extracted with `pull_out()`, one
+equation at a time or several at once. `pull_out(fit, model = "nec")` reduces a
+mixed set to the threshold equations alone, whose averaged estimate is a *NEC*
+rather than an N(S)EC, and the weights of the equations kept are recomputed over
+that smaller set.
 
 ```{r}
 #| label: pullout
@@ -408,15 +452,20 @@ averaged estimate.
 ```{r}
 #| label: fig-allmodels
 #| fig-height: 5
-#| fig-cap: "Each equation in the set plotted separately."
-autoplot(bmanecfit_more, all_models = TRUE)
+#| fig-cap: "Each equation in the set, with the model average drawn beside it."
+autoplot(bmanecfit_more, average = "add")
 ```
+
+`average = "add"` draws the model average in the first panel and each equation
+after it, so the averaged curve can be compared against the equations it was
+built from. `average = FALSE` draws the equations alone and `model` selects an
+equation or a group.
 
 `ecxexp` fits these data badly, which is why its weight is near zero. A model
 whose *shape* does not fit the data can be left in the set at a negligible
 weight, because it cannot influence the averaged prediction.
 
-That holds for shape and it does not hold for convergence. A model the sampler
+The same argument does not apply to convergence. A model the sampler
 never explored properly still contributes to the averaged prediction, and its
 weight was computed from that same unexplored posterior, so a low weight is no
 evidence that keeping it is safe. A model that has not converged is removed; a
@@ -426,7 +475,14 @@ Telling the two apart needs the sampler diagnostics, which module 7 runs across
 a fitted set and reads against real data. `check_sampling()`, `check_chains()`
 and `screen_models()` are the three functions involved, and `screen_models()` is
 what removes a model that did not converge and recomputes the weights over those
-that remain. They sit in module 7 rather than here because reading a divergent
+that remain. Which models that removes depends on the limit it is given, and the
+limit on divergent transitions is under revision: the simulation study in the
+`bayesnec` article *Divergent transitions and the screening of model averages*
+recommends refitting each failing equation at a higher `adapt_delta` before
+screening,
+because on designs whose response levels off above zero the default limit removed
+most of the weight and biased the averaged estimate. Module 7 works that through
+on real data. They sit in module 7 rather than here because reading a divergent
 transition means knowing how the sampler explores a posterior, which module 6
 covers.
 
@@ -497,9 +553,10 @@ misbehaves the symptom is a run that neither finishes nor errors.
 
 ### The effect of a parallel plan
 
-The `bayesnec` documentation reports the whole `decline` set fitted five ways on
-an otherwise idle 22-core workstation, from a fresh session each time with the
-compiled-program cache emptied first:
+The `bayesnec` documentation reports the `decline` set, as it stood before
+`ecxflat` joined it, fitted five ways on an otherwise idle 22-core workstation,
+from a fresh session each time with the compiled-program cache emptied first.
+Fourteen equations were requested and 13 fitted:
 
 | plan | seconds |
 |---|---|
@@ -534,6 +591,10 @@ its credible interval and the stored prediction grid therefore differ between th
 two. Neither is wrong, and they are two draws from the same weighting. Calling
 `set.seed()` in your own session before `bnec()` fixes the draw, after which two
 parallel runs agree.
+
+That draw is made once, when the set is assembled, and the index it selects is
+stored on the set as `w_draw_index`. Repeated calls of `nsec()` or `ecx()` on the
+same object therefore return the same averaged estimate.
 
 ### Memory
 
@@ -612,9 +673,12 @@ including several equations of similar shape over-represents that shape in the
 averaged prediction [@fox2020]. Adding or removing models can change the
 averaged estimates substantially, ECx values included.
 
-The set available in `bayesnec` changes between versions. Record which equations
-were fitted in an analysis rather than which set was requested, or the
-result cannot be reproduced later.
+The set available in `bayesnec` changes between versions: 3.0.0 added `ecxflat`
+to `ecx`, `decline` and `all`. Record which equations were fitted in an analysis
+rather than which set was requested, or the result cannot be reproduced later.
+`bnec_record()` returns what was requested, attempted and excluded, and
+`bnec_version()` the installation that fitted each equation, so both belong in
+the record of an analysis.
 
 ## References
 

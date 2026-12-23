@@ -1,0 +1,26 @@
+Cu: 15 of 24 equations attempted
+  excluded neclin: not valid for Gamma with an identity link
+  excluded neclinhorme: not valid for Gamma with an identity link
+  excluded nechormepwr01: not valid for Gamma with an identity link
+  excluded ecxlin: not valid for Gamma with an identity link
+  excluded necsigm: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded nechormepwr: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded nechorme4pwr: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded ecxsigm: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded ecxhormebc5: cannot be reliably initialised for Gamma with an identity link when the predictor contains negative values
+  failed to fit: list(model = "ecxexp", message = "No equation requested can be fitted with the group-level terms in the formula: ecxexp keeps no group-level term on \"conc_group\": hgl(conc_group) has neither nec nor ec50. An equation is fitted only where it keeps at least one term on each grouping variable a (par | group) or hgl() term names, because without one it would be fitted as one curve pooled over the levels of that variable. Write a term on a parameter the equations have (see ?show_params), choose an equation with nec or ec50 for hgl(), or use ogl() or pgl(), which apply to every equation. See ?bayesnecformula.", 
+    prior = NULL, init = NULL), list(model = "ecxflat", message = "No equation requested can be fitted with the group-level terms in the formula: ecxflat keeps no group-level term on \"conc_group\": hgl(conc_group) has neither nec nor ec50. An equation is fitted only where it keeps at least one term on each grouping variable a (par | group) or hgl() term names, because without one it would be fitted as one curve pooled over the levels of that variable. Write a term on a parameter the equations have (see ?show_params), choose an equation with nec or ec50 for hgl(), or use ogl() or pgl(), which apply to every equation. See ?bayesnecformula.", 
+    prior = NULL, init = NULL)
+Zn: 15 of 24 equations attempted
+  excluded neclin: not valid for Gamma with an identity link
+  excluded neclinhorme: not valid for Gamma with an identity link
+  excluded nechormepwr01: not valid for Gamma with an identity link
+  excluded ecxlin: not valid for Gamma with an identity link
+  excluded necsigm: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded nechormepwr: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded nechorme4pwr: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded ecxsigm: raises the predictor to a fractional power, which is undefined for negative predictor values
+  excluded ecxhormebc5: cannot be reliably initialised for Gamma with an identity link when the predictor contains negative values
+  failed to fit: list(model = "ecxexp", message = "No equation requested can be fitted with the group-level terms in the formula: ecxexp keeps no group-level term on \"conc_group\": hgl(conc_group) has neither nec nor ec50. An equation is fitted only where it keeps at least one term on each grouping variable a (par | group) or hgl() term names, because without one it would be fitted as one curve pooled over the levels of that variable. Write a term on a parameter the equations have (see ?show_params), choose an equation with nec or ec50 for hgl(), or use ogl() or pgl(), which apply to every equation. See ?bayesnecformula.", 
+    prior = NULL, init = NULL), list(model = "ecxflat", message = "No equation requested can be fitted with the group-level terms in the formula: ecxflat keeps no group-level term on \"conc_group\": hgl(conc_group) has neither nec nor ec50. An equation is fitted only where it keeps at least one term on each grouping variable a (par | group) or hgl() term names, because without one it would be fitted as one curve pooled over the levels of that variable. Write a term on a parameter the equations have (see ?show_params), choose an equation with nec or ec50 for hgl(), or use ogl() or pgl(), which apply to every equation. See ?bayesnecformula.", 
+    prior = NULL, init = NULL)

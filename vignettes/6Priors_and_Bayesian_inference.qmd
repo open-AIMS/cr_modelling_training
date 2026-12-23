@@ -185,33 +185,39 @@ selects between them. Its default is:
 formals(bnec)$prior_type
 ```
 
-`"uninformative"` is the default. `"regularizing"` is a deliberately narrower
-set, and it is the one to reach for where a default fit is unstable. The
-narrower set is not the default for a reason that has nothing to do with which
-performs better: `"uninformative"` reproduces the priors described in the paper
-documenting the package [@fisheretal2024], so it is what a published `bayesnec`
-analysis was run under, and changing the default would silently change the
-result of re-running one.
+`"uninformative"` is the default, and reproduces the priors described in the
+paper documenting the package [@fisheretal2024], with one exception: the prior on
+`nec` and `ec50` is built as a lognormal under both sets. `"regularizing"` is a
+deliberately narrower set, to try where the data are sparse or a default fit is
+unstable, and to compare a default fit against. State which set was used either
+way.
 
-On the evidence so far the narrower set is the better choice for a new analysis.
-The `bayesnec` NEWS file records 420 `top` and `bot` entries built from simulated
-responses across ten seeds, three designs and five families, on designs with
-complete effect at the highest concentration or a hurdle or zero-inflated
-response. The true value fell outside the central 95% of its own prior in 12
-entries under the narrower set and in 127 under `"uninformative"`. Expect it to
-become the default in a later version, and state which set was used either way. One assumption is worth checking before
-selecting it: the rule assumes the lowest concentration tested sits at the level
-`top` describes and the highest sits at the level `bot` describes, so on a
-design whose decline is incomplete, use `"uninformative"`.
+Neither set is recommended over the other for a new analysis. The sweep reported
+in the priors article covers 720 `top` and `bot` priors, over five designs, three
+predictor transforms, twelve families and two links, and places the true value
+outside the central 95% of its own prior in 1 of them under `"regularizing"` and
+in none under `"uninformative"`. Where the two sets give different estimates, the
+comparison below shows which parameter the difference is in.
+
+Both sets assume that the highest concentrations tested reached the lower plateau
+of the curve. Where they did not, `asymptote_observed = FALSE` is the argument
+that changes the priors for it, under either set: it removes the upper bound on
+the `nec` and `ec50` priors and widens the prior on `bot` to span from zero to
+the mean response at the highest concentrations. `bnec()` gives a message before
+fitting where the mean response at the highest concentration is lower than at the
+second highest, which is the evidence that the decline is incomplete.
 
 How each prior is constructed, parameter by parameter and family by family, is
 in the [`bayesnec` priors
 article](https://open-aims.github.io/bayesnec/dev/articles/example3.html). Two
-consequences of the construction reach how an analysis is run. The prior on
-`nec` is truncated to the observed range of the predictor, so an estimate
-sitting at the edge of the tested range should be treated with suspicion rather
-than reported. And its width is set by the two extreme concentrations, so it
-responds to what is entered for the control: on the `nassarius` contaminant A
+consequences of the construction reach how an analysis is run. Under the default
+`asymptote_observed = TRUE` the prior on `nec` is truncated to the observed range
+of the predictor, so an estimate at the edge of the tested range should be
+treated with suspicion rather than reported. `nec()` gives a message where more
+than 7.5% of the draws fall within the outer 5% of the prior range at either end,
+which is that case detected rather than left to the reader. And its width is set
+by the two extreme concentrations, so it responds to what is entered for the
+control: on the `nassarius` contaminant A
 series the priors article reports a standard deviation of 2.30 with the control
 recorded as `0` and 6.11 with it recorded as `1e-6`. A control recorded as `0` is
 left out of the construction, while `1e-6` states that a concentration of
@@ -312,19 +318,56 @@ sensitivity analysis one argument:
 #| label: sensitivity
 #| eval: false
 set.seed(333)
+exmp_uninf <- bnec(y ~ crf(x, model = "nec4param"), data = nec_data,
+                   family = Beta(link = "identity"))
+
+save(exmp_uninf, file = "vignettes/fits/m6_exmp_uninf.RData")
+
+set.seed(333)
 exmp_reg <- bnec(y ~ crf(x, model = "nec4param"), data = nec_data,
                  family = Beta(link = "identity"),
                  prior_type = "regularizing")
+
+save(exmp_reg, file = "vignettes/fits/m6_exmp_reg.RData")
+```
+
+```{r}
+#| label: load-sensitivity
+load("vignettes/fits/m6_exmp_uninf.RData")
+load("vignettes/fits/m6_exmp_reg.RData")
+```
+
+```{r}
+#| label: sensitivity-params
+both <- rbind(cbind(set = "uninformative", curve_params(exmp_uninf)),
+              cbind(set = "regularizing", curve_params(exmp_reg)))
+both[, c("set", "parameter", "Estimate", "Q2.5", "Q97.5")]
+```
+
+```{r}
+#| label: fig-check-priors-reg
+#| fig-height: 4.5
+#| fig-cap: "Priors and posteriors of `nec4param` under the `\"regularizing\"` set."
+check_priors(exmp_reg)
 ```
 
 `nec4param` is used rather than `nec3param` so that the comparison includes
 `bot`, which `nec3param` does not have. On `nec_data` the `"regularizing"` set
 narrows and relocates the priors on `top` and `bot` and narrows the one on
-`nec`, and leaves the prior on `beta` unchanged. Compare the result with the same
-equation fitted under the default set. Posteriors that agree between the two
-sets are being determined by the data. Posteriors that differ are being
-determined by the priors, and the influence of the prior then belongs in the
-reporting rather than being left implicit.
+`nec`, and leaves the prior on `beta` unchanged.
+
+`nec` and `top` agree between the two sets to three decimal places, and their
+intervals are the same width, so the data determine them. `bot` does not: its
+median is about three times as high under `"regularizing"`, and the two
+intervals barely overlap. The `bot` prior is the one that changed most, from
+`beta(2, 5)` to `beta(6.46, 29.03)`, and both are centred well above the posterior,
+so narrowing the prior pulled the estimate towards its centre. `bot` is the lower
+plateau, and `nec_data` is a continuous series with one observation at each of
+100 concentrations, so only the few at the top of the range bear on it. A
+parameter estimated from few observations, against a boundary of its range, is
+where a narrower prior shows. Report the estimate of a parameter that differs between
+the two sets alongside the prior that produced it, and say which set the reported
+estimate came from.
 
 ## Specifying priors
 
@@ -355,18 +398,27 @@ load("vignettes/fits/m6_exmp_a.RData")
 pull_prior(exmp_a)
 ```
 
-The prior on `nec` is a lognormal, because `nec_data$x` is strictly positive.
-Suppose the predictor could in principle have been negative and simply was not in
-this dataset. A normal with a larger variance can be substituted:
+The prior on `nec` is a lognormal, because `nec_data$x` has no negative value.
+A `nec` prior is always a normal on the logarithm of the predictor, and `bnec()`
+writes it as a lognormal where the predictor is on the concentration scale, zero
+included, and as a normal where the predictor spans negative values, which it
+reads as a series the user has already logged. Under the default
+`predictor_scale = "auto"` that choice comes from the sign of the predictor
+alone, so a logged series whose lowest concentration was at or above 1 is logged
+a second time. `predictor_scale = "log"` declares the scale instead, and builds
+the wider normal prior that the code below writes by hand.
+
+Suppose instead that the predictor could in principle have been negative and was
+not in this dataset. A normal with a larger variance can be substituted:
 
 ```{r}
 #| results: hide
 #| label: fit-b
 #| eval: false
 set.seed(333)
-my_prior <- c(prior_string("beta(5, 1)", nlpar = "top"),
+my_prior <- c(prior_string("beta(5, 1)", nlpar = "top", lb = 0, ub = 1),
               prior_string("normal(1.3, 2.7)", nlpar = "nec"),
-              prior_string("gamma(0.5, 2)", nlpar = "beta"))
+              prior_string("gamma(0.5, 2)", nlpar = "beta", lb = 0))
 exmp_b <- bnec(y ~ crf(x, model = "nec3param"), data = nec_data,
                family = Beta(link = "identity"), prior = my_prior,
                iter = 1e4, control = list(adapt_delta = 0.99))
@@ -379,9 +431,22 @@ save(exmp_b, file = "vignettes/fits/m6_exmp_b.RData")
 load("vignettes/fits/m6_exmp_b.RData")
 ```
 
-Two things follow from that. Priors must be given for every parameter of the
-model, not only the ones being changed. And to find out what those parameters
-are before anything is fitted, use `show_params()`:
+Each entry gives the distribution, the parameter it applies to, and the bounds.
+The bounds matter: `top` is a proportion, so it is bounded to 0 and 1, and
+`gamma(0.5, 2)` on `beta` is bounded below at zero so that `exp(beta)`, the decay
+rate of the equation, stays above 1. A prior written without the bound its
+parameter needs lets the sampler propose values at which the equation is
+undefined, and gives a warning that a lower or upper bounded prior has been
+specified on a parameter with no natural bound, naming the prior it occurred for.
+
+Where the set is incomplete, `bnec()` fills each missing parameter from the
+`prior_type` defaults and warns, naming the parameters it filled: *The prior
+supplied for model nec3param has no entry for nec. Using the bayesnec default for
+that parameter rather than leaving it on a flat prior; see ?get_priors to inspect
+the full set.* A prior left out is therefore the `bayesnec` default and not the
+flat `brms` prior, and the warning is the record of which entries were your own.
+To see what parameters an equation has before anything is fitted, use
+`show_params()`:
 
 ```{r}
 #| label: show-params
@@ -393,7 +458,8 @@ entry per equation, and equations left out of it get the defaults. `amend()`
 takes priors for the equation being added to a set. Both are set out in the
 [`bayesnec` priors
 article](https://open-aims.github.io/bayesnec/dev/articles/example3.html), with
-worked examples of each.
+worked examples of each. A formula with a group-level term needs priors for the
+group-level deviations as well, which module 8 covers with the terms themselves.
 
 ### Comparison of the fits
 
@@ -406,7 +472,7 @@ hist(exmp_b$ne_posterior, main = "User priors", xlab = "NEC")
 ```
 
 The posteriors are similar, with medians of 1.535 under the default priors and
-1.533 under the user priors, which is what should happen when the data are
+1.534 under the user priors, which is what should happen when the data are
 informative enough that the priors are not driving the result. A large difference
 would be the signal to look harder.
 
@@ -420,6 +486,13 @@ already exists.
 
 `avoid_data` stands for a two-choice avoidance dataset of your own; `bayesnec`
 does not ship one.
+
+A response divided by its own observed maximum, or by the control mean, is a
+different case and is not fixed by a `constant()` prior. `bnec()` gives a message
+where it recognises either signature, because dividing by a quantity estimated
+from the same data discards the uncertainty in the divisor and biases ECx upwards
+[@Ritz2026]. Fit the recorded response and take the effective concentration from
+the fitted curve with `ecx(type = "absolute")`, which is the default.
 
 ```{r}
 #| label: constant-prior
@@ -557,8 +630,8 @@ from the `nec3param` fit and
 `ecxll3` fit, with the intervals above.
 
 `prob_diff` is the proportion of paired draws in which the first estimate
-exceeds the second, and `diff_list` holds the differences those proportions are
-taken from:
+exceeds the second, and `diff_list` contains the differences those proportions
+are taken from:
 
 ```{r}
 #| label: prob-diff
@@ -569,7 +642,13 @@ quantile(post_comp$diff_list[["nec3param-ecxll3"]], c(0.025, 0.5, 0.975))
 
 The probability is
 `r sprintf("%.3f", post_comp$prob_diff$prob[1])`, so the `nec3param` EC10 is the
-higher of the two in almost every paired draw. The difference is
+higher of the two in almost every paired draw. These two equations were fitted to
+the same observations, so there is no joint posterior of the two estimates and
+this is not the posterior probability of a difference. It measures how far the
+two posteriors of the EC10 overlap, which is how much the estimate depends on
+which equation was fitted. Two fits to separate data, or the levels of a
+`bnec_group()` fit, do have independent posteriors, and there the paired
+differences approximate the posterior of the difference. The difference is
 `r sprintf("%.2f", median(post_comp$diff_list[["nec3param-ecxll3"]]))`, with a
 95% interval from
 `r sprintf("%.2f", quantile(post_comp$diff_list[["nec3param-ecxll3"]], 0.025))`
@@ -578,6 +657,13 @@ to
 which is the size of the disagreement rather than the confidence in it. Read
 both: a probability near 1 on a difference of no practical consequence is a
 result a large sample can produce on its own.
+
+The remaining columns of `prob_diff` record censoring. `censored_first` and
+`censored_second` give the fraction of each fit's paired draws that fell beyond
+the prediction range, both zero here. Where a censored draw leaves the sign of a
+difference unknown, `prob` is `NA` and `prob_lower` and `prob_upper` give the
+lowest and highest probability the censoring allows, so a comparison of estimates
+at the edge of the tested range returns a range rather than a single number.
 
 ### Comparing whole curves
 
@@ -634,7 +720,7 @@ Where the band excludes zero the two curves differ at that concentration. These
 two agree from 0.03 to 1.14 and differ over 25 of the 50 grid points. The
 `nec3param` curve is the higher of the two from 1.20 to 1.53, the lower from
 1.72 to 2.05, and the higher again from 2.44 to 3.22. The largest difference is
-0.089 at a concentration of 1.85, on observed responses spanning 0.001 to 0.98. That is
+0.088 at a concentration of 1.85, on observed responses spanning 0.001 to 0.98. That is
 what the comparison achieved: it located the disagreement between the two
 equations on the concentration axis and bounded its size, where the EC10
 comparison above gave only that one of them was larger.

@@ -81,7 +81,9 @@ bnec_fit <- bnec(y ~ crf(x, model = "nec3param"), data = nec_data, seed = 333)
 The estimates below will not match yours to the last decimal place unless you
 use the same seed, the same number of chains and the same version of the
 package. They should match to within the width of the credible intervals, and if
-they do not, that is worth investigating rather than accepting.
+they do not, that is worth investigating rather than accepting. `bnec_version()`
+returns the versions of `bayesnec`, R, `brms` and Stan that produced a fitted
+object, which is what to compare when two runs disagree.
 
 ## The `bnec` function
 
@@ -93,14 +95,15 @@ is an argument. Beyond the formula and the data, the arguments fall into three
 groups. Run `?bnec` for the full list.
 
 - **How toxicity estimates are computed from the fit:** `x_range`,
-  `resolution`, `sig_val`.
-- **How priors are set:** `prior`, `prior_type`, `predictor_scale`.
+  `resolution`, `sig_val`, `x_control`.
+- **How priors are set:** `prior`, `prior_type`, `predictor_scale`,
+  `asymptote_observed`.
 - **How a model set is weighted, and when a fit that will not return is
   abandoned:** `loo_controls`, `timeout`. Module 4 covers both.
 
 `model`, `x_var`, `y_var`, `trials_var`, `random` and `random_vars` named the
-equation, the columns and the grouping terms before version 2.0. They are still
-accepted and warn that the formula has been used instead.
+equation, the columns and the grouping terms before version 2.0. Supplying any
+of them is now an error that names the formula as the place to write them.
 
 Anything else is passed through to `brms::brm()` by `...`, so the full `brm`
 argument list is available. `bayesnec` sets several of those arguments
@@ -296,7 +299,8 @@ at all.
 summary(bnec_fit)
 ```
 
-Five things are printed, in the order they appear.
+Six things are printed, in the order they appear, and a provenance line closes
+the output.
 
 - **The class and the model.** A `bayesnecfit` containing `nec3param`.
   `bayesnec` returns a `bayesnecfit` when one model is fitted and a
@@ -311,9 +315,18 @@ Five things are printed, in the order they appear.
   convergence diagnostic and should be close to 1. All three parameters here are
   at 1.00 and the effective sample sizes are in the thousands, both of which
   indicate the sampler explored the posterior properly.
+- **The number of divergent transitions after warm-up.** A divergent transition
+  is a step the sampler could not take accurately, and zero of them is what to
+  expect of a fit this size. `check_sampling()`, below, measures the same
+  quantity against a limit, and module 7 covers what to do where the count is
+  not zero.
 - **The *NEC* estimate and the Bayesian R².** The estimate is a median with a
   95% credible interval. The R² here is high, as you would expect of a simulated
   example where the curve is well-determined; real data rarely look this tidy.
+
+The last line names the installation that fitted the object: the `bayesnec`
+version, where it was installed from, and the R version. `bnec_version()`
+returns the same record, with the `brms` and Stan versions as well.
 
 ::: {.callout-note collapse="true" title="The identity link"}
 
@@ -327,6 +340,12 @@ parameters stay on the scale of the response and remain directly interpretable.
 It matters if you ever compare a `bayesnec` fit against a `brm` model you have
 written yourself: unless you pass the link explicitly, the two are different
 models.
+
+The override applies to a family named in the call, whether as `"Beta"`, `Beta`
+or `Beta()`. A family object built first and passed in a variable, as
+`fam <- Beta(); bnec(..., family = fam)`, keeps the links it was created with,
+and `bnec()` gives a message where the mean link is not the identity. A link
+written out, as in `Beta(link = "logit")`, is used whichever way it is passed.
 :::
 
 ## The fitting record
@@ -394,8 +413,10 @@ a model set alike:
 check_sampling(bnec_fit)
 ```
 
-`failed` is `FALSE`, so this fit clears all three sampler cutoffs. Module 7 sets
-out what each of the three measures and what to do when one is missed.
+`failed` is `FALSE`, so this fit clears all three sampler cutoffs. The
+divergences are screened as `divergent_ratio`, the count divided by the number of
+retained draws, which here is 8,000. Module 7 sets out what each of the three
+measures and what to do when one is missed.
 
 ```{r}
 #| label: check-fit
@@ -411,7 +432,7 @@ predictor is cut into ten bins of ten observations, with a warning. A point
 outside its bar is a group the model does not reproduce, and no point falls
 outside its bar here. The mean of the group from 0.726 to 0.876 sits at the top
 of its bar, and printing `cf` flags it with a posterior predictive p-value of
-0.027; one comparison that close to its limit is expected by chance among the
+0.029; one comparison that close to its limit is expected by chance among the
 twenty in the plot.
 
 Read the `failed` column of `check_sampling()` and the plot of `check_fit()`,
@@ -453,11 +474,12 @@ head(bnec_fit$pred_vals$data)
 ```
 
 Every fitted model holds a posterior for the no-effect estimate, in
-`ne_posterior`, with `ne_type` recording what kind of estimate it is. For models
-in the `nec` group this is the posterior of the `nec` parameter itself. For
-models in the `ecx` group, which have no threshold parameter, it is the
-posterior of the *NSEC* [@fisherfox2023]. Module 3 explains why those are
-different things.
+`ne_posterior`, with `ne_type` recording what kind of estimate it is. For the
+four threshold equations without a hormesis term (`nec3param`, `nec4param`,
+`neclin` and `necsigm`) this is the posterior of the `nec` parameter itself. For
+the six threshold hormesis equations, and for every equation in the `ecx` group,
+it is the posterior of the *NSEC* [@fisherfox2023]. Module 3 explains why those
+are different things.
 
 ```{r}
 #| label: ne-posterior
@@ -527,11 +549,12 @@ rate, since the fitted formula uses `exp(beta)`: the estimate of 0.54 is a rate
 of about 1.72 per unit of concentration. A four-parameter equation would add
 `bot`, the lower asymptote.
 
-Where the predictor was transformed in the formula, the `xform` argument
-returns an estimate to the measured scale. `curve_params()` applies it to `nec`
-and `ec50` and to no other parameter, because those two are measured on the
-predictor axis while `top`, `bot` and `beta` are levels of the response or shape
-parameters. Module 7 covers the choice of scale for the predictor.
+Where the predictor was transformed in the formula, as in `crf(log(x), ...)`,
+`curve_params()` returns `nec` and `ec50` on the scale the concentrations were
+recorded on, as the estimators do, and `x_scale = "fitted"` returns them on the
+transformed scale. `top`, `bot` and `beta` are unaffected either way, because
+they are levels of the response or shape parameters rather than concentrations.
+Module 7 covers the choice of scale for the predictor.
 
 Everything above is one fit of one equation. Module 3 sets out the equations
 available and what each estimate measures, module 4 fits a set of them at once,

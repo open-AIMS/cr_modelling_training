@@ -1,0 +1,9 @@
+equations fitted at both levels: 13
+highest-weighted combination: Cu ecxll5, Zn ecxll5
+crossed weight of that combination: 0.439
+one equation at both levels, crossed weights rescaled to sum to one:
+  ecxll5 1
+  ecx4param 0
+  ecxll3 0
+  ecxwb2p3 0
+  ecxhormebc4 0

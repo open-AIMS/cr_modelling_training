@@ -1,0 +1,2 @@
+# Copy to hpc/local.conf, which is not tracked, and set the account and host.
+HOST=user@hpc-login.example.org

@@ -74,7 +74,9 @@ examples <- list(
                                data = alga_data, seed = 333),
   # The three equations that describe the contaminant B growth rate best all
   # failed check_sampling() on divergent transitions at the default
-  # adapt_delta; refitted here with a smaller step size.
+  # adapt_delta; refitted here with a smaller step size. Read the three names
+  # off the gaussian_b result of the current run before running this example:
+  # they are the best-weighted equations of that screen, not a fixed set.
   gaussian_b_ad = function() bnec(sgr ~ crf(log.x, model = c("ecxwb1", "ecx4param",
                                                               "ecxll4")),
                                   data = alga_data, seed = 333,

@@ -131,7 +131,10 @@ section <- function(text, level) {
 # bnec_hurdle and bnec_joint are named in full and before `bnec`, because
 # `\\bbnec\\s*\\(` does not match `bnec_hurdle(` and module 5's hurdle fit was
 # emitted live on 2026-09-21 as a result, at three and a half minutes.
-SAMPLING <- "\\b(bnec_hurdle|bnec_joint|bnec_group|bnec|brm|amend)\\s*\\("
+# update() and kfold_groups() refit as well, so they belong here even though no
+# module calls either yet.
+SAMPLING <- paste0("\\b(bnec_hurdle|bnec_joint|bnec_group|bnec|brm|amend",
+                   "|update|kfold_groups)\\s*\\(")
 
 # Formulas are removed before the free variables are counted. A formula is not
 # evaluated when the call around it is, so the names inside it are not

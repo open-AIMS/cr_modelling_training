@@ -402,6 +402,15 @@ Both items recorded here on 2026-09-11 are done: module 4 covers parallel fittin
 `future` plan, and the `drc` comparison was rewritten as `vignettes/drc-reference.qmd`.
 What is outstanding, as of 2026-09-19:
 
+**The update to `bayesnec` 3.0.0 is paused**, and the branch `bayesnec-3.0.0` holds it.
+RF paused it on 2026-12-23, because `bayesnec` is being reworked after Diego Barneche's
+review of the release and the rework merges `bnec_group()`, `bnec_hurdle()` and
+`bnec_joint()` into `bnec()`, which the course calls at 52 places. The work is planned on
+issues #5, #6 and #7, each of which opens with what it reached and what has to be redone,
+and `notes/bayesnec-3-pause.md` on that branch records the state in full. Nothing in the
+rest of this file describes the branch: the sections below still describe the course as it
+stands on `main`, built against 2.1.3.39.
+
 **`bayesnec` is installed from a moving branch** (§4). Pin it.
 
 **The fits archive was rebuilt and re-uploaded on 2026-09-21 and again on
@@ -595,6 +604,18 @@ whole store back; a single object is `rsync`ed from
 for each call. Module 8's copper-against-zinc `bnec_group()` fit comes from there, through
 the `LUM31_TOX_FIT` environment variable. A key answers a call only where the call and the
 data both match, so a change to either means refitting.
+
+**Do not run `hpc/deploy.sh` while a cluster job is running.** It copies the working tree
+to the cluster, and until 2026-12-23 that included the two directories a job writes,
+`notes/module5-model-screen/` and `vignettes/data/`. A deploy made on 2026-12-21 to submit
+the module 8 job therefore sent the workstation's September copies over seven of the
+thirteen screen results the running array had already written. Every array task reported
+success and no log recorded the loss, which was found two days later by testing each file
+for `divergent_ratio`, a column `check_sampling()` gained in 3.0.0. The script now excludes
+both directories, so it ships inputs and not results, and each script's skip of work whose
+output exists now does what it was written for: recovering a timed-out subset of a job from
+that job's own output, which a deployed September result had always masked. The fitted sets
+survived only because the script excludes `*.rds`.
 
 **`autoplot()` draws a single-equation fit at a tenth the resolution of a model
 average.** `ggbnec_data()` takes a `bayesmanecfit`'s curve from `w_pred_vals`,

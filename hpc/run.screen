@@ -1,0 +1,38 @@
+#!/bin/bash
+#SBATCH --job-name=crs-screen
+#SBATCH --partition=cpuq
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=12GB
+#SBATCH --time=06:00:00
+#SBATCH --output=logs/crs-screen-%A_%a.log
+
+# One array task = one module 5 example, fitted with model = "all". The screen
+# took about 217 minutes in sequence on the workstation; as 13 tasks it is the
+# wall clock of the slowest example.
+#
+# --cpus-per-task=4: an example is fitted one equation at a time and brms runs
+# the four chains of each in parallel, so four is the parallelism available
+# within a task.
+#
+# Arguments after the script name are passed to the screen, so
+# `sbatch --array=1-13 hpc/run.screen --force` re-runs examples whose results
+# are already in the checkout. Without --force the screen skips those, which
+# recovers a timed-out subset and nothing else.
+
+set -euo pipefail
+STUDY="${CRS_STUDY:-/export/scratch/$USER/cr-course}"
+source "$STUDY/hpc/job-common.sh"
+
+[ -f "$LIB/.commit" ] || {
+  echo "bayesnec is not installed in $LIB; run hpc/run.install first" >&2; exit 1; }
+
+EXAMPLES=(binomial betabinomial beta poisson negbinomial gamma gaussian
+          poisson_b negbinomial_b gaussian_b gaussian_b_ad beta_disp hurdle)
+EX="${EXAMPLES[$((SLURM_ARRAY_TASK_ID - 1))]}"
+
+echo "=== $(date -Is) screening $EX"
+crs_versions
+crs_r scripts/screen_module5_models.R "$EX" "$@"
+echo "=== $(date -Is) done $EX"

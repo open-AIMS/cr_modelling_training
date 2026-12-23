@@ -12,6 +12,7 @@ library(drc)
 library(bayesnec)
 library(ggplot2)
 options(mc.cores = 4)
+options(brms.backend = "cmdstanr")
 
 # Fitted curves are drawn from a prediction grid rather than by drc's own plot
 # method, so that every figure on the page is built the same way and the code
@@ -195,8 +196,9 @@ the highest concentration tested. A design that does not reach either plateau
 estimates that end by extrapolation, and every ECx inherits it.
 
 `bayesnec` anchors differently. Its `ecx()` measures the decline from the
-control, defined as the predicted mean at the lowest observed concentration,
-which is a point inside the data rather than a fitted limit.
+control, defined as the predicted mean at the lowest observed concentration
+unless `x_control` is given to `bnec()`. The control is therefore a point inside
+the data rather than a fitted limit.
 
 ### The `reference` argument
 
@@ -226,7 +228,7 @@ with `drc`'s.
 
 | `drc` `type` | what it means | nearest `bayesnec` `type` |
 |---|---|---|
-| `"relative"` (default) | percentage of the fitted range `d − c` | `"relative"`, from the control to the `bot` parameter |
+| `"relative"` (default) | percentage of the fitted range `d − c` | `"relative"`, from the control to the lower limit of the curve, `bot` or zero |
 | `"absolute"` | an absolute response value | `"direct"` |
 | — | percentage of the span from the control to the lowest predicted response | `"range"` |
 | — | percentage decline from the control to zero | `"absolute"` (default) |
@@ -467,7 +469,7 @@ estimate is lower than the other, which module 8 covers.
 | Interval | confidence interval, delta method | credible interval from the posterior |
 | Threshold equations | `NEC.2`, `NEC.3`, `NEC.4` | the ten `nec` equations |
 | *NSEC* | derived by hand, as above | `nsec()`, with an interval |
-| ECx anchor | the fitted range, `d` to `c` | the control, at the lowest observed concentration |
+| ECx anchor | the fitted range, `d` to `c` | the control, at the lowest observed concentration unless `x_control` is given |
 | Candidate set | one selected by AIC, or averaged with `maED()` | averaged by default |
 | Group comparison | ratio, confidence interval, p-value | probability of difference from the posteriors |
 

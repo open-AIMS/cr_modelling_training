@@ -281,9 +281,19 @@ of EC10 and `nsec()` default `sig_val` of 0.01, are unchanged from 2.1.3.7.
   CRAN yet".
 - Module 1 describes CmdStan with reference to version 2.29.2 and includes a
   build-from-git-clone route. `cmdstanr::install_cmdstan()` replaces all of it.
-- Add `options(cmdstanr_cmdstan_path = "C:/cmdstan/cmdstan-x.xx.x")` to
-  `.Rprofile` where CmdStan was installed to a non-default path, or every new
-  session reports CmdStan as absent.
+- Set `CMDSTAN=C:/cmdstan` in `.Renviron` where CmdStan was installed to a
+  non-default path, or CmdStan is reported as absent in every new session. This
+  bullet gave `options(cmdstanr_cmdstan_path = "C:/cmdstan/cmdstan-x.xx.x")` in
+  `.Rprofile` until 2026-12-21, which has no effect, since `cmdstanr` takes the
+  path from the `CMDSTAN` environment variable and from no R option. Verified
+  under `cmdstanr` 1.0.0 on 2026-12-21 (WSL, R 4.6.1): with `CMDSTAN` unset and
+  the option set in `.Rprofile`, `cmdstan_path()` raised "CmdStan path has not
+  been set yet"; with `CMDSTAN` naming the directory holding the versioned
+  install, it returned that install. `CMDSTAN` can name either the parent
+  directory or the versioned one inside it. The `.Renviron` route was read
+  correctly by Windows R 4.5.1, where only `cmdstanr` 0.8.0 and no CmdStan are
+  installed, so the Windows combination of `cmdstanr` 1.0.0, Rtools and
+  `C:/cmdstan` is not itself re-verified.
 - Give participants a time box. Thirty minutes for the native route, after
   which the fallback is WSL rather than further configuration.
 
